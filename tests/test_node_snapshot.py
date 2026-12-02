@@ -122,11 +122,27 @@ def test_only_the_archive_and_its_measurements_are_left_behind(node) -> None:
 
 
 def test_ledger_measurements_are_recorded_against_the_archive_name(node) -> None:
-    archive = snapshot(node)
+    copy(node)
+    # The copy is dated by when nano_node finished writing it, not by when the
+    # pipeline got round to archiving it.
+    os.utime(node["handoff"] / "data.ldb", (1796180645, 1796180645))
+
+    archive = create_snapshot(
+        node_bin=str(node["bin"]),
+        handoff_dir=node["handoff"],
+        work_dir=node["work"],
+        threads=2,
+        now=NOW,
+    )
 
     assert json.loads((node["work"] / "source-meta.json").read_text()) == {
         "original_filename": archive.name,
-        "ledger": {"block_count": 1234, "cemented_block_count": 1200, "size_bytes": 4096},
+        "ledger": {
+            "block_count": 1234,
+            "cemented_block_count": 1200,
+            "size_bytes": 4096,
+            "copied_at": "2026-12-02T03:04:05+00:00",
+        },
     }
 
 

@@ -660,6 +660,7 @@ class TestGetEndpoints:
             "block_count": 220211081,
             "cemented_block_count": 220211080,
             "size_bytes": 130354188288,
+                "copied_at": "2026-12-02T03:04:05+00:00",
         }
         unsigned_for_ledger = dict(payload)
         payload["signature"] = sign_push(seed_hex, payload)

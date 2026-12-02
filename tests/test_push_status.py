@@ -227,6 +227,7 @@ def test_main_pushes_ledger_measurements_and_https_address_from_snapshot_metadat
         "block_count": 220211081,
         "cemented_block_count": 220211081,
         "size_bytes": 130354188288,
+        "copied_at": "2026-12-02T03:04:05+00:00",
     }
     meta_path = tmp_path / "snapshot-meta.json"
     meta_path.write_text(

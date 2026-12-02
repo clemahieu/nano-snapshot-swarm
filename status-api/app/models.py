@@ -16,6 +16,8 @@ class LedgerSummary(BaseModel):
     block_count: StrictInt = Field(ge=0)
     cemented_block_count: StrictInt = Field(ge=0)
     size_bytes: StrictInt = Field(gt=0)
+    # When the copy was taken from the running node: the date of the ledger.
+    copied_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$")
 
 
 class PushRequest(BaseModel):

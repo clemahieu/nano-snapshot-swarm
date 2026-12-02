@@ -47,6 +47,7 @@ def exported(tmp_path, monkeypatch, request) -> Path:
             "block_count": 220211081,
             "cemented_block_count": 220211081,
             "size_bytes": 130354188288,
+            "copied_at": "2026-12-02T03:04:05+00:00",
         },
     }
     payload.update(getattr(request, "param", {}))
@@ -79,6 +80,10 @@ def test_exported_page_shows_the_pushed_snapshot_and_links_the_torrent_file(
 
     assert "<dt>DHT sequence</dt><dd>42</dd>" in index
     assert "<dt>Blocks</dt><dd>220,211,081</dd>" in index
+    assert (
+        '<dt>Ledger as of</dt><dd><time datetime="2026-12-02T03:04:05+00:00">'
+        "2026-12-02 03:04 UTC</time></dd>"
+    ) in index
     assert f'href="/{NAMED_TORRENT}"' in index
     assert (exported / NAMED_TORRENT).read_bytes() == TORRENT_BYTES
 

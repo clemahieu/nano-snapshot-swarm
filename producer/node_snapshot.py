@@ -123,6 +123,11 @@ def create_snapshot(
     try:
         ledger = scratch / LEDGER_FILENAME
         os.replace(handoff_dir / LEDGER_FILENAME, ledger)
+        # Read before anything writes to the copy: the file was last written
+        # when nano_node finished copying it, which dates the ledger state.
+        copied_at = datetime.datetime.fromtimestamp(
+            ledger.stat().st_mtime, datetime.timezone.utc
+        ).isoformat(timespec="seconds")
 
         # These tables describe this node's view of the network, not the
         # ledger. They are cleared here and not while copying: the same flags
@@ -169,6 +174,7 @@ def create_snapshot(
             "block_count": block_count,
             "cemented_block_count": cemented_block_count,
             "size_bytes": ledger_size_bytes,
+            "copied_at": copied_at,
         },
     }
     (work_dir / SOURCE_META_FILENAME).write_text(json.dumps(source_meta, indent=2) + "\n")
