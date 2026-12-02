@@ -2,6 +2,8 @@
 # Recover an active producer only after a persistent unhealthy state and disk recovery.
 set -euo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/runtime-config.sh"
+
 log() {
     echo "[$(date -Iseconds)] $*"
 }
@@ -81,7 +83,7 @@ recover_after_persistent_failure() {
     : > "$status_push_pending_file"
     clear_unhealthy
     log "WARNING: seeder stayed unhealthy after disk recovery (${reason}); restarting nano-seed.service"
-    systemctl --user restart nano-seed.service
+    producer_systemctl restart nano-seed.service
 }
 
 available_kib="$(df -Pk "$output_dir" | awk 'NR == 2 { print $4 }')"
@@ -95,7 +97,7 @@ if [ "$available_bytes" -lt "$min_free_bytes" ]; then
     exit 1
 fi
 
-if ! systemctl --user is-active --quiet nano-seed.service; then
+if ! producer_systemctl is-active --quiet nano-seed.service; then
     log "ERROR: nano-seed.service is inactive; its normal systemd policy owns startup"
     exit 1
 fi
@@ -138,7 +140,7 @@ if [ "$seeder_ready" = true ] && [ "$stats_age" -le "$stale_stats_seconds" ]; th
     clear_unhealthy
     if [ -f "$status_push_pending_file" ]; then
         log "Seeder recovered; pushing verified status"
-        if systemctl --user start nano-status-push.service; then
+        if producer_systemctl start nano-status-push.service; then
             rm -f "$status_push_pending_file"
         else
             log "ERROR: verified seeder recovered but status push failed; retrying on the next check"

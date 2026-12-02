@@ -119,6 +119,7 @@ docker run --rm \
 | `STATIC_SITE_DIR` | _(empty)_ | No | Directory the producer writes the status page into as static files after each publication and on the hourly status timer |
 | `STATIC_SITE_PUBLISH_COMMAND` | _(empty)_ | No | Shell command run inside `STATIC_SITE_DIR` after each export, for example an upload to a static host |
 | `PUBLISHER_STATE_FILE` | `publisher_state.json` in the checkout | No | Where the seeder records the verified DHT publication and the pipeline and status push read it. Set it when the checkout is read-only or the seeder runs as another user |
+| `PRODUCER_SYSTEMD_SCOPE` | `user` | No | `user` or `system`: which systemd manager holds `nano-seed.service` and `nano-status-push.service` when the pipeline and the watchdog reload or start them |
 | `METRICS_ENABLED` | `true` | No | Strict boolean; unset/empty uses the default, `false` disables the local Prometheus endpoint |
 | `METRICS_PORT` | `9108` | No | Local Prometheus endpoint port |
 | `METRICS_BIND` | `127.0.0.1` | No | Local Prometheus bind address; do not expose without authentication |

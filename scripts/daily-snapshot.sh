@@ -57,17 +57,17 @@ fi
 
 wait_for_authoritative_seeder() {
     local expected_hash="$1"
-    if ! systemctl --user is-enabled nano-seed.service &>/dev/null; then
+    if ! producer_systemctl is-enabled nano-seed.service &>/dev/null; then
         log "ERROR: nano-seed.service must be enabled for authoritative publication"
         return 1
     fi
 
-    if systemctl --user is-active nano-seed.service &>/dev/null; then
+    if producer_systemctl is-active nano-seed.service &>/dev/null; then
         log "Requesting nano-seed.service reload to load the updated torrent"
-        systemctl --user reload nano-seed.service
+        producer_systemctl reload nano-seed.service
     else
         log "Starting nano-seed.service to seed updated snapshot"
-        systemctl --user start nano-seed.service
+        producer_systemctl start nano-seed.service
     fi
 
     local stats_file="${OUTPUT_DIR}/seeder-stats.json"

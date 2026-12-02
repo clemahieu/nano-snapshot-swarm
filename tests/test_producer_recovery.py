@@ -203,6 +203,41 @@ def test_seeder_watchdog_restarts_persistent_failure_then_pushes_when_ready(
     assert not (state_dir / "status-push-pending").exists()
 
 
+def _persistently_unhealthy(environment: dict, output_dir: Path) -> None:
+    (output_dir / "seeder-stats.json").write_text(
+        json.dumps({"state": "seeding", "dht_verified": False, "seeder_ready": False})
+    )
+    state_dir = Path(environment["XDG_STATE_HOME"]) / "nano-seed-recovery-watchdog"
+    state_dir.mkdir(parents=True)
+    (state_dir / "unhealthy-since").write_text(f"{int(time.time()) - 2}\n")
+
+
+def test_seeder_watchdog_restarts_a_system_wide_seeder_when_configured(tmp_path: Path) -> None:
+    environment, output_dir, systemctl_log = _watchdog_environment(tmp_path)
+    environment["PRODUCER_SYSTEMD_SCOPE"] = "system"
+    _persistently_unhealthy(environment, output_dir)
+
+    restarted = _run_watchdog(environment)
+
+    assert restarted.returncode == 0, restarted.stderr
+    assert systemctl_log.read_text().splitlines() == [
+        "--system is-active --quiet nano-seed.service",
+        "--system restart nano-seed.service",
+    ]
+
+
+def test_seeder_watchdog_rejects_an_unknown_systemd_scope(tmp_path: Path) -> None:
+    environment, output_dir, systemctl_log = _watchdog_environment(tmp_path)
+    environment["PRODUCER_SYSTEMD_SCOPE"] = "global"
+    _persistently_unhealthy(environment, output_dir)
+
+    result = _run_watchdog(environment)
+
+    assert result.returncode != 0
+    assert "PRODUCER_SYSTEMD_SCOPE must be user or system" in result.stderr
+    assert not systemctl_log.exists()
+
+
 def test_producer_recovery_assets_document_the_bounded_policy() -> None:
     unit = (PROJECT_ROOT / "systemd/nano-seed-recovery-watchdog.service").read_text()
     timer = (PROJECT_ROOT / "systemd/nano-seed-recovery-watchdog.timer").read_text()

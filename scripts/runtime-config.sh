@@ -24,3 +24,18 @@ parse_boolean_env() {
             ;;
     esac
 }
+
+# Which systemd manager runs the producer units: the invoking user's, or the
+# system one when the units are installed system-wide with their own users.
+producer_systemctl() {
+    local scope="${PRODUCER_SYSTEMD_SCOPE:-user}"
+    case "$scope" in
+        user|system)
+            systemctl "--${scope}" "$@"
+            ;;
+        *)
+            printf 'ERROR: PRODUCER_SYSTEMD_SCOPE must be user or system; got %s\n' "$scope" >&2
+            return 2
+            ;;
+    esac
+}

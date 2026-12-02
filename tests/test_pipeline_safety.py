@@ -20,10 +20,10 @@ def test_daily_pipeline_does_not_interpolate_metadata_into_python_source() -> No
 def test_daily_pipeline_reloads_active_seeder_or_starts_an_inactive_one() -> None:
     script = Path("scripts/daily-snapshot.sh").read_text()
 
-    assert "systemctl --user reload nano-seed.service" in script
-    assert "systemctl --user start nano-seed.service" in script
-    assert "systemctl --user restart nano-seed.service" not in script
-    assert "systemctl --user kill --signal=HUP nano-seed.service" not in script
+    assert "producer_systemctl reload nano-seed.service" in script
+    assert "producer_systemctl start nano-seed.service" in script
+    assert "producer_systemctl restart nano-seed.service" not in script
+    assert "producer_systemctl kill --signal=HUP nano-seed.service" not in script
     assert '"dht_verified"' in script
     assert "--defer-dht-publish" in script
     assert "last_dht_info_hash" in script
@@ -38,7 +38,7 @@ def test_daily_pipeline_leaves_an_unchanged_snapshot_to_existing_timers() -> Non
     unchanged_path = script[unchanged_start:unchanged_end]
 
     assert "no seeder reload or DHT publication requested" in unchanged_path
-    assert "systemctl --user" not in unchanged_path
+    assert "systemctl" not in unchanged_path
     assert "push-snapshot-status.sh" not in unchanged_path
 
 
