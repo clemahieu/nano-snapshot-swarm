@@ -46,6 +46,36 @@ MAGNET_TRACKERS = (
     "udp://tracker.torrent.eu.org:451/announce",
 )
 CANONICAL_TORRENT_NAME = "nano-ledger-snapshot.7z"
+
+
+def _site_settings() -> dict:
+    """Describe who operates this page and where, for the index template.
+
+    The defaults are the OpenRai deployment. Another producer sets SITE_URL
+    and OPERATOR_NAME/OPERATOR_URL; its mirror commands then name its signing
+    key, because the published mirror image follows the OpenRai key.
+    """
+    site_url = os.environ.get("SITE_URL", "").rstrip("/")
+    return {
+        "url": site_url or "https://nano-snapshots.openrai.org",
+        "domain": (site_url or "https://nano-snapshots.openrai.org").split("://", 1)[1],
+        "latest_magnet_url": (
+            f"{site_url}/api/latest.magnet"
+            if site_url
+            else "https://nano-snapshot-hub.fly.dev/api/latest.magnet"
+        ),
+        "operator_name": os.environ.get("OPERATOR_NAME", "The OpenRai Initiative"),
+        "operator_url": os.environ.get("OPERATOR_URL", "https://openrai.org/"),
+        # The sponsor and donation links are OpenRai's own.
+        "support_section": not site_url,
+        "mirror_pubkey": (
+            None
+            if PRODUCER_SIGNING_PUBKEY == DEFAULT_PRODUCER_SIGNING_PUBKEY
+            else PRODUCER_SIGNING_PUBKEY
+        ),
+    }
+
+
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 JINJA = Environment(
     loader=FileSystemLoader(TEMPLATE_DIR),
@@ -339,11 +369,15 @@ def get_public_key() -> Response:
 def index() -> Response:
     with _state_lock:
         if _current_status is None:
-            html = JINJA.get_template("index.html").render(status_fragment="")
+            html = JINJA.get_template("index.html").render(
+                status_fragment="", site=_site_settings()
+            )
             return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
 
         fragment = _render_fragment()
-        html = JINJA.get_template("index.html").render(status_fragment=fragment)
+        html = JINJA.get_template("index.html").render(
+            status_fragment=fragment, site=_site_settings()
+        )
         return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
 
 

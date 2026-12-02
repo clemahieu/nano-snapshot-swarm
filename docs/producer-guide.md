@@ -334,6 +334,21 @@ routes such as `/api/status`. The export needs the `dev` dependency extra
 
 `STATUS_API_URL` and `STATIC_SITE_DIR` are independent; set either or both.
 
+### Operating the page under your own name
+
+The page describes the OpenRai deployment unless told otherwise. These settings
+apply to a hosted Status API and to the static export alike:
+
+| Variable | Effect |
+|---|---|
+| `SITE_URL` | Public address of the page. Used for the social-preview tags and the `aria2c` example, and removes OpenRai's sponsor section. |
+| `OPERATOR_NAME`, `OPERATOR_URL` | Who the page says operates the snapshot feed. |
+
+When the producer's signing key is not the one built into the published mirror
+image, the Docker, Podman and Compose examples on the page set
+`PRODUCER_SIGNING_PUBKEY` to this producer's key, so a copied command follows
+this feed.
+
 ---
 
 ## Status API Deployment

@@ -749,3 +749,34 @@ class TestGetEndpoints:
             in response.text
         )
         assert 'href="https://openrai.org/">The OpenRai Initiative</a>' in response.text
+
+
+class TestOperatorSettings:
+    def test_default_page_is_the_openrai_deployment(self, client):
+        page = client.get("/").text
+
+        assert '<meta property="og:url" content="https://nano-snapshots.openrai.org/">' in page
+        assert "https://nano-snapshot-hub.fly.dev/api/latest.magnet" in page
+        assert '<a href="https://openrai.org/">The OpenRai Initiative</a> operates' in page
+        assert "github.com/sponsors/openrai" in page
+        assert "PRODUCER_SIGNING_PUBKEY" not in page
+
+    def test_another_operator_gets_its_own_name_urls_and_mirror_key(self, client, monkeypatch):
+        import app.main as main_module
+
+        other_key = "11" * 32
+        monkeypatch.setenv("SITE_URL", "https://snapshots.example.org/")
+        monkeypatch.setenv("OPERATOR_NAME", "Example Foundation")
+        monkeypatch.setenv("OPERATOR_URL", "https://example.org/")
+        monkeypatch.setattr(main_module, "PRODUCER_SIGNING_PUBKEY", other_key)
+
+        page = client.get("/").text
+
+        assert '<meta property="og:url" content="https://snapshots.example.org/">' in page
+        assert '<meta name="twitter:domain" content="snapshots.example.org">' in page
+        assert "curl -fsSL https://snapshots.example.org/api/latest.magnet" in page
+        assert '<a href="https://example.org/">Example Foundation</a> operates' in page
+        assert "sponsors/openrai" not in page
+        assert "nowpayments" not in page
+        assert page.count(f"-e PRODUCER_SIGNING_PUBKEY={other_key} \\") == 4
+        assert f"      PRODUCER_SIGNING_PUBKEY: {other_key}" in page

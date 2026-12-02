@@ -9,8 +9,8 @@
     <meta property="og:title" content="Nano (XNO) Ledger Snapshot — P2P Bootstrap Download">
     <meta property="og:description" content="Download the latest Nano ledger snapshot via BitTorrent P2P. Verified, signed, ~60 GB.">
     <meta property="og:type" content="website">
-    <meta property="og:url" content="https://nano-snapshots.openrai.org/">
-    <meta property="og:site_name" content="OpenRai">
+    <meta property="og:url" content="{{ site.url }}/">
+    <meta property="og:site_name" content="{{ site.operator_name }}">
     <meta property="og:locale" content="en_US">
     <meta property="og:image" content="https://raw.githubusercontent.com/OpenRai/nano-snapshot-swarm/main/status-api/app/static/og-image.png">
     <meta property="og:image:width" content="1200">
@@ -23,7 +23,7 @@
     <meta name="twitter:image" content="https://raw.githubusercontent.com/OpenRai/nano-snapshot-swarm/main/status-api/app/static/og-image.png">
     <meta name="twitter:image:src" content="https://raw.githubusercontent.com/OpenRai/nano-snapshot-swarm/main/status-api/app/static/og-image.png">
     <meta name="twitter:image:alt" content="Nano Ledger Snapshot — P2P Bootstrap Download">
-    <meta name="twitter:domain" content="nano-snapshots.openrai.org">
+    <meta name="twitter:domain" content="{{ site.domain }}">
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
     <style>
         :root { --bg: #0b0f19; --fg: #e2e8f0; --accent: #209ce9; --accent-soft: rgba(32, 156, 233, 0.14); --muted: #94a3b8; --card: rgba(21, 28, 44, 0.88); --border: rgba(148, 163, 184, 0.2); }
@@ -128,7 +128,7 @@ aria2c \
   --dir=./nano-data \
   --file-allocation=none \
   --seed-time=0 \
-  "$(curl -fsSL https://nano-snapshot-hub.fly.dev/api/latest.magnet)"</code></pre><button class="copy-btn" type="button" aria-label="Copy to clipboard" data-copy-target="code"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v1"/></svg></button></div>
+  "$(curl -fsSL {{ site.latest_magnet_url }})"</code></pre><button class="copy-btn" type="button" aria-label="Copy to clipboard" data-copy-target="code"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v1"/></svg></button></div>
         </section>
 
         <h2>Run with Docker</h2>
@@ -147,6 +147,9 @@ aria2c \
 chmod 0777 ./nano-data
 docker run --rm -it \
   -v ./nano-data:/data \
+{%- if site.mirror_pubkey %}
+  -e PRODUCER_SIGNING_PUBKEY={{ site.mirror_pubkey }} \
+{%- endif %}
   ghcr.io/openrai/nano-snapshot-swarm/nano-p2p-mirror:latest --once</code></pre><button class="copy-btn" type="button" aria-label="Copy to clipboard" data-copy-target="code"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v1"/></svg></button></div>
             </div>
             <div id="one-shot-panel-podman" class="tab-content" role="tabpanel" aria-labelledby="one-shot-tab-podman" hidden data-group="one-shot" data-id="podman">
@@ -154,6 +157,9 @@ docker run --rm -it \
 chmod 0777 ./nano-data
 podman run --rm -it \
   -v ./nano-data:/data:Z \
+{%- if site.mirror_pubkey %}
+  -e PRODUCER_SIGNING_PUBKEY={{ site.mirror_pubkey }} \
+{%- endif %}
   ghcr.io/openrai/nano-snapshot-swarm/nano-p2p-mirror:latest --once</code></pre><button class="copy-btn" type="button" aria-label="Copy to clipboard" data-copy-target="code"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v1"/></svg></button></div>
             </div>
         </section>
@@ -174,6 +180,9 @@ docker run -d --name nano-seed \
   -p 6881:6881/tcp -p 6881:6881/udp \
   -v ./nano-data:/data \
   --restart unless-stopped \
+{%- if site.mirror_pubkey %}
+  -e PRODUCER_SIGNING_PUBKEY={{ site.mirror_pubkey }} \
+{%- endif %}
   ghcr.io/openrai/nano-snapshot-swarm/nano-p2p-mirror:latest</code></pre><button class="copy-btn" type="button" aria-label="Copy to clipboard" data-copy-target="code"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v1"/></svg></button></div>
             </div>
             <div id="seed-panel-podman" class="tab-content" role="tabpanel" aria-labelledby="seed-tab-podman" hidden data-group="seed" data-id="podman">
@@ -183,6 +192,9 @@ podman run -d --name nano-seed \
   -p 6881:6881/tcp -p 6881:6881/udp \
   -v ./nano-data:/data:Z \
   --restart unless-stopped \
+{%- if site.mirror_pubkey %}
+  -e PRODUCER_SIGNING_PUBKEY={{ site.mirror_pubkey }} \
+{%- endif %}
   ghcr.io/openrai/nano-snapshot-swarm/nano-p2p-mirror:latest</code></pre><button class="copy-btn" type="button" aria-label="Copy to clipboard" data-copy-target="code"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v1"/></svg></button></div>
             </div>
             <div id="seed-panel-compose" class="tab-content" role="tabpanel" aria-labelledby="seed-tab-compose" hidden data-group="seed" data-id="compose">
@@ -190,6 +202,10 @@ podman run -d --name nano-seed \
                 <div class="copyable"><pre><code>services:
   seed:
     image: ghcr.io/openrai/nano-snapshot-swarm/nano-p2p-mirror:latest
+{%- if site.mirror_pubkey %}
+    environment:
+      PRODUCER_SIGNING_PUBKEY: {{ site.mirror_pubkey }}
+{%- endif %}
     ports:
       - "6881:6881/tcp"
       - "6881:6881/udp"
@@ -216,7 +232,7 @@ podman run -d --name nano-seed \
                     For technical details, see the <a href="https://github.com/OpenRai/nano-snapshot-swarm">nano-snapshot-swarm</a> repository.
                 </p>
                 <p>
-                    <a href="https://openrai.org/">The OpenRai Initiative</a> operates this public bootstrap surface for the Nano ecosystem.
+                    <a href="{{ site.operator_url }}">{{ site.operator_name }}</a> operates this public bootstrap surface for the Nano ecosystem.
                 </p>
             </div>
 
@@ -231,6 +247,7 @@ podman run -d --name nano-seed \
         </div>
     </section>
 
+    {%- if site.support_section %}
     <section id="donate">
         <h2>Support This Project</h2>
         <div class="donate-grid">
@@ -246,6 +263,7 @@ podman run -d --name nano-seed \
             </article>
         </div>
     </section>
+    {%- endif %}
 
     <footer>
         <span class="footer-links">
