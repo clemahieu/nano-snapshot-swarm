@@ -212,11 +212,11 @@ def test_daily_pipeline_builds_from_the_local_node_when_selected() -> None:
     assert "curl" not in source
 
 
-def test_daily_pipeline_does_nothing_until_a_ledger_copy_is_handed_over() -> None:
+def test_daily_pipeline_does_nothing_with_neither_a_ledger_copy_nor_a_built_archive() -> None:
     script = Path("scripts/daily-snapshot.sh").read_text()
 
-    waiting_start = script.index('if [ ! -f "$LEDGER_COPY" ]; then')
-    waiting = script[waiting_start : script.index("\n    fi\n", waiting_start)]
+    waiting_start = script.index('if [ -z "$TARGET_FILE" ]; then')
+    waiting = script[waiting_start : script.index("\n        fi\n", waiting_start)]
 
     assert "exit 0" in waiting
     assert "systemctl" not in waiting

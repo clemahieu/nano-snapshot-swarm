@@ -44,6 +44,20 @@ def test_daily_pipeline_publishes_nothing_until_the_https_upload_succeeded() -> 
     assert 'archive-upload "$TARGET_FILE" "$FILENAME"' in script
 
 
+def test_daily_pipeline_retries_a_built_archive_when_no_new_ledger_copy_waits() -> None:
+    script = Path("scripts/daily-snapshot.sh").read_text()
+
+    no_copy = script.index("# The ledger copy is consumed when its archive is built")
+    newest = script.index("-name 'Nano_64_*.ldb.zst' | sort | tail -n 1")
+    nothing = script.index("nothing to publish")
+    unchanged = script.index("Snapshot unchanged")
+
+    # The newest archive goes on through the unchanged-snapshot check, which
+    # ends the run when that archive is already the published one.
+    assert no_copy < newest < nothing < unchanged
+    assert 'if [ -z "$TARGET_FILE" ]; then' in script[newest:nothing]
+
+
 def test_daily_pipeline_leaves_an_unchanged_snapshot_to_existing_timers() -> None:
     script = Path("scripts/daily-snapshot.sh").read_text()
 

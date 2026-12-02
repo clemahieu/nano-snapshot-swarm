@@ -143,7 +143,10 @@ itself and not a 7z container, so a reader can decompress it while it
 downloads. Its name inside the torrent is `nano-ledger-snapshot.ldb.zst`,
 where an upstream archive is `nano-ledger-snapshot.7z`. Publication then
 proceeds exactly as for a downloaded archive. With no copy waiting, the pipeline exits without
-doing anything, so the snapshot cadence is the copy timer's.
+doing anything, so the snapshot cadence is the copy timer's. The exception is
+a run that failed after it had built its archive, for example because the
+upload did not go through: the next run finds that archive and finishes
+publishing it.
 
 Set up the handoff directory with a group shared by the two users and no one
 else, beside the node's data directory so that one writable path in the copy

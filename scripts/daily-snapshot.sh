@@ -115,22 +115,32 @@ if [[ "$USE_PLACEHOLDER_SNAPSHOT" == true ]]; then
     log "Created placeholder: ${FILENAME}"
 elif [[ "$SNAPSHOT_SOURCE" == nano-node ]]; then
     LEDGER_COPY="${NANO_LEDGER_HANDOFF_DIR}/data.ldb"
-    if [ ! -f "$LEDGER_COPY" ]; then
-        log "No new ledger copy in ${NANO_LEDGER_HANDOFF_DIR} — nothing to publish"
-        log "=== Daily snapshot pipeline complete (no new ledger copy) ==="
-        exit 0
+    if [ -f "$LEDGER_COPY" ]; then
+        log "SNAPSHOT_SOURCE=nano-node — building the archive from ${LEDGER_COPY}"
+        # The copy already occupies its space; the archive cannot exceed its size.
+        "$REPO_DIR/scripts/check-snapshot-disk-budget.sh" \
+            --output-dir "$OUTPUT_DIR" \
+            --incoming-bytes "$(stat -c%s "$LEDGER_COPY")" \
+            --partial-bytes 0 \
+            --retention-count "$SNAPSHOT_RETENTION_COUNT"
+        TARGET_FILE=$(cd "$REPO_DIR" && python3 -m producer.node_snapshot \
+            --handoff-dir "$NANO_LEDGER_HANDOFF_DIR" archive --work-dir "$WORK_DIR")
+        FILENAME=$(basename "$TARGET_FILE")
+        log "Created ${FILENAME}"
+    else
+        # The ledger copy is consumed when its archive is built, so a run that
+        # failed after that point left only the archive. Taking the newest
+        # archive again lets this run finish publishing it; one that is already
+        # published is recognised as unchanged below.
+        TARGET_FILE=$(find "$WORK_DIR" -maxdepth 1 -name 'Nano_64_*.ldb.zst' | sort | tail -n 1)
+        if [ -z "$TARGET_FILE" ]; then
+            log "No new ledger copy in ${NANO_LEDGER_HANDOFF_DIR} — nothing to publish"
+            log "=== Daily snapshot pipeline complete (no new ledger copy) ==="
+            exit 0
+        fi
+        FILENAME=$(basename "$TARGET_FILE")
+        log "No new ledger copy — continuing with the newest archive, ${FILENAME}"
     fi
-    log "SNAPSHOT_SOURCE=nano-node — building the archive from ${LEDGER_COPY}"
-    # The copy already occupies its space; the archive cannot exceed its size.
-    "$REPO_DIR/scripts/check-snapshot-disk-budget.sh" \
-        --output-dir "$OUTPUT_DIR" \
-        --incoming-bytes "$(stat -c%s "$LEDGER_COPY")" \
-        --partial-bytes 0 \
-        --retention-count "$SNAPSHOT_RETENTION_COUNT"
-    TARGET_FILE=$(cd "$REPO_DIR" && python3 -m producer.node_snapshot \
-        --handoff-dir "$NANO_LEDGER_HANDOFF_DIR" archive --work-dir "$WORK_DIR")
-    FILENAME=$(basename "$TARGET_FILE")
-    log "Created ${FILENAME}"
 else
     log "Resolving latest snapshot URL"
 
