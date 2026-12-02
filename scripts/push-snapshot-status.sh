@@ -15,7 +15,7 @@ if [ -z "$STATUS_API_URL" ] && [ -z "$STATIC_SITE_DIR" ]; then
 fi
 
 META_FILE="${OUTPUT_DIR}/snapshot-meta.json"
-STATE_FILE="${REPO_DIR}/publisher_state.json"
+STATE_FILE="${PUBLISHER_STATE_FILE:-${REPO_DIR}/publisher_state.json}"
 TORRENT_FILE="${OUTPUT_DIR}/nano-ledger-snapshot.7z.torrent"
 SNAPSHOT_FILE="${OUTPUT_DIR}/nano-ledger-snapshot.7z"
 

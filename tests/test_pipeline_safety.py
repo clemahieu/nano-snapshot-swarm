@@ -207,3 +207,9 @@ def test_shell_special_filename_stays_data_when_passed_as_an_argument(tmp_path) 
 
     assert json.loads(metadata_path.read_text())["filename"] == filename
     assert not marker.exists()
+
+
+def test_daily_pipeline_reads_the_state_file_the_operator_names() -> None:
+    script = Path("scripts/daily-snapshot.sh").read_text()
+
+    assert 'state_file="${PUBLISHER_STATE_FILE:-${REPO_DIR}/publisher_state.json}"' in script

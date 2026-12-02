@@ -164,3 +164,32 @@ def test_status_script_exports_then_runs_the_operator_publish_command(tmp_path: 
 
     assert calls.read_text() == f"producer.site_export {site}\n"
     assert (tmp_path / "published-from").read_text().strip() == str(site)
+
+
+def test_status_script_reads_the_state_file_the_operator_names(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    script = repo / "scripts/push-snapshot-status.sh"
+    script.write_text(Path("scripts/push-snapshot-status.sh").read_text())
+    venv_bin = repo / ".venv/bin"
+    venv_bin.mkdir(parents=True)
+    (venv_bin / "activate").write_text("")
+    (venv_bin / "python").write_text('#!/usr/bin/env bash\necho "$*" >> "$CALLS"\n')
+    (venv_bin / "python").chmod(0o755)
+    calls = tmp_path / "calls"
+    state_file = tmp_path / "shared/publisher_state.json"
+
+    subprocess.run(
+        ["bash", str(script)],
+        check=True,
+        env={
+            "PATH": f"{venv_bin}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "CALLS": str(calls),
+            "DHT_PRIVATE_KEY": SEED_HEX,
+            "STATIC_SITE_DIR": str(tmp_path / "site"),
+            "PUBLISHER_STATE_FILE": str(state_file),
+        },
+    )
+
+    assert f"--state-file {state_file} " in calls.read_text()
