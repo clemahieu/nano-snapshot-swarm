@@ -105,7 +105,7 @@ docker run --rm \
 | Variable | Default | Required | Description |
 |---|---|---|---|
 | `OUTPUT_DIR` | `.` for `producer.cli`; `~/nano-snapshots` for the pipeline and seeder | No | Output directory for `.7z`, `.torrent`, and metadata files |
-| `DHT_PRIVATE_KEY` | — | **Yes** | Ed25519 private key (hex, 64 chars) |
+| `DHT_PRIVATE_KEY` | — | **Yes** for the pipeline and status push; unused by the seeder | Ed25519 private key (hex, 64 chars) |
 | `DHT_SALT` | `daily` | No | DHT salt namespace |
 | `SNAPSHOT_RETENTION_COUNT` | `0` | No | Non-negative count of prior archive-plus-torrent pairs to retain and seed; `0` retains only the current snapshot |
 | `SNAPSHOT_DISK_SAFETY_BYTES` | `5368709120` | No | Free-space reserve required in addition to the remaining upstream download before the pipeline starts aria2c |

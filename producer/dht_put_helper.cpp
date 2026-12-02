@@ -1,10 +1,10 @@
-// Publish one BEP 46 mutable item with an explicitly monotonic sequence.
+// Announce one pre-signed BEP 44 mutable item (this project's BEP 46-style
+// snapshot pointer) to the Mainline DHT.
 //
-// libtorrent's Python dht_put_mutable_item() convenience binding derives its
-// sequence from one lookup traversal. A multi-path lookup can see a lower final
-// response than another valid response, causing it to sign a stale sequence.
-// This helper uses session::dht_put_item(), whose callback lets us choose the
-// new sequence after collecting every result through the authoritative marker.
+// The record is signed elsewhere, by the pipeline that holds the private key.
+// This helper takes the finished signature and sequence, so the process that
+// talks to the DHT holds no key. session::dht_put_item() hands its callback
+// the signature and sequence to fill in, which is what lets them be supplied.
 // See https://www.libtorrent.org/single-page-ref.html#dht_put_item and
 // https://www.libtorrent.org/reference-Alerts.html#dht_mutable_item_alert.
 
@@ -105,7 +105,13 @@ bool verify_mutable_item(
     return verified == 1;
 }
 
-std::int64_t highest_verified_sequence(
+struct observed_item {
+    std::int64_t sequence = 0;
+    std::string value;
+};
+
+// The highest validly signed item the DHT currently returns for this key.
+observed_item highest_verified_item(
     lt::session& session,
     dht::public_key const& public_key,
     std::string const& salt,
@@ -113,7 +119,7 @@ std::int64_t highest_verified_sequence(
 ) {
     session.dht_get_item(public_key.bytes, salt);
     auto const deadline = std::chrono::steady_clock::now() + timeout;
-    std::int64_t highest = 0;
+    observed_item highest;
     bool authoritative = false;
 
     while (!authoritative && std::chrono::steady_clock::now() < deadline) {
@@ -124,10 +130,11 @@ std::int64_t highest_verified_sequence(
             auto const* item = lt::alert_cast<lt::dht_mutable_item_alert>(alert);
             if (item == nullptr || item->salt != salt || item->key != public_key.bytes) continue;
 
-            if (verify_mutable_item(
-                    item->item, salt, item->seq, public_key, item->signature
-                )) {
-                highest = std::max(highest, item->seq);
+            if (item->seq > highest.sequence
+                && item->item.type() == lt::entry::string_t
+                && verify_mutable_item(item->item, salt, item->seq, public_key, item->signature)) {
+                highest.sequence = item->seq;
+                highest.value = item->item.string();
             }
             authoritative = authoritative || item->authoritative;
         }
@@ -138,41 +145,46 @@ std::int64_t highest_verified_sequence(
 }
 
 [[noreturn]] void usage() {
-    std::cerr << "Usage: nano-dht-put --info-hash <64 hex> --salt <salt>\n";
+    std::cerr << "Usage: nano-dht-put --public-key <64 hex> --salt <salt> --sequence <n>"
+                 " --info-hash <64 hex> --signature <128 hex>\n";
     std::exit(2);
 }
 
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    std::string info_hash;
+    std::string public_key_hex;
     std::string salt;
+    std::string sequence_text;
+    std::string info_hash;
+    std::string signature_hex;
     for (int index = 1; index < argc; ++index) {
         std::string const argument = argv[index];
-        if (argument == "--info-hash" && index + 1 < argc) info_hash = argv[++index];
+        if (argument == "--public-key" && index + 1 < argc) public_key_hex = argv[++index];
         else if (argument == "--salt" && index + 1 < argc) salt = argv[++index];
+        else if (argument == "--sequence" && index + 1 < argc) sequence_text = argv[++index];
+        else if (argument == "--info-hash" && index + 1 < argc) info_hash = argv[++index];
+        else if (argument == "--signature" && index + 1 < argc) signature_hex = argv[++index];
         else usage();
     }
-    if (info_hash.size() != 64 || salt.empty() || salt.size() > 64) usage();
-
-    char const* private_key_env = std::getenv("DHT_PRIVATE_KEY");
-    if (private_key_env == nullptr) {
-        std::cerr << "DHT_PRIVATE_KEY is not set\n";
-        return 2;
-    }
-    std::string private_key_hex = private_key_env;
-    if (private_key_hex.size() == 128) private_key_hex.resize(64);
-    std::array<char, 32> seed{};
-    if (!decode_hex(private_key_hex, seed)) {
-        std::cerr << "DHT_PRIVATE_KEY must be 32- or 64-byte hex\n";
-        return 2;
-    }
-    std::array<char, 32> value{};
-    if (!decode_hex(info_hash, value)) usage();
+    if (salt.empty() || salt.size() > 64) usage();
+    if (sequence_text.empty() || sequence_text.size() > 18
+        || sequence_text.find_first_not_of("0123456789") != std::string::npos) usage();
+    std::int64_t const sequence = std::stoll(sequence_text);
+    if (sequence < 1) usage();
 
     dht::public_key public_key;
-    dht::secret_key private_key;
-    std::tie(public_key, private_key) = dht::ed25519_create_keypair(seed);
+    std::array<char, 32> value_bytes{};
+    std::array<char, 64> signature{};
+    if (!decode_hex(public_key_hex, public_key.bytes)
+        || !decode_hex(info_hash, value_bytes)
+        || !decode_hex(signature_hex, signature)) usage();
+    std::string const value(value_bytes.data(), value_bytes.size());
+
+    if (!verify_mutable_item(lt::entry(value), salt, sequence, public_key, signature)) {
+        std::cerr << "record signature does not verify\n";
+        return 2;
+    }
 
     lt::settings_pack settings;
     settings.set_bool(lt::settings_pack::enable_dht, true);
@@ -187,29 +199,33 @@ int main(int argc, char* argv[]) {
         if (!wait_for_bootstrap(session, std::chrono::seconds(120))) {
             throw std::runtime_error("DHT bootstrap timed out");
         }
-        std::int64_t const observed_sequence = highest_verified_sequence(
+        observed_item const observed = highest_verified_item(
             session, public_key, salt, std::chrono::seconds(120)
         );
-        std::int64_t const minimum_sequence = observed_sequence + 1;
+        // Nodes keep the higher sequence, so a record at or below a different
+        // one already stored would be announced to nobody.
+        if (observed.sequence > sequence) {
+            throw std::runtime_error(
+                "DHT already holds sequence " + std::to_string(observed.sequence)
+                + ", above this record's " + std::to_string(sequence)
+            );
+        }
+        if (observed.sequence == sequence && observed.value != value) {
+            throw std::runtime_error(
+                "DHT already holds a different value at sequence " + std::to_string(sequence)
+            );
+        }
         session.dht_put_item(
             public_key.bytes,
-            [public_key, private_key, value, minimum_sequence](
+            [value, signature, sequence](
                 lt::entry& entry,
-                std::array<char, 64>& signature,
-                std::int64_t& sequence,
-                std::string const& callback_salt
+                std::array<char, 64>& put_signature,
+                std::int64_t& put_sequence,
+                std::string const&
             ) {
-                sequence = std::max(sequence + 1, minimum_sequence);
-                entry = std::string(value.data(), value.size());
-                std::vector<char> encoded_value;
-                lt::bencode(std::back_inserter(encoded_value), entry);
-                signature = dht::sign_mutable_item(
-                    encoded_value,
-                    callback_salt,
-                    dht::sequence_number(sequence),
-                    public_key,
-                    private_key
-                ).bytes;
+                entry = value;
+                put_signature = signature;
+                put_sequence = sequence;
             },
             salt
         );
@@ -224,7 +240,7 @@ int main(int argc, char* argv[]) {
                 if (put == nullptr || put->salt != salt) continue;
                 std::cout << "{\"sequence\":" << put->seq
                           << ",\"direct_acknowledgements\":" << put->num_success
-                          << ",\"observed_sequence\":" << observed_sequence << "}\n";
+                          << ",\"observed_sequence\":" << observed.sequence << "}\n";
                 return 0;
             }
         }

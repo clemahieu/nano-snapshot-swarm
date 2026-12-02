@@ -89,11 +89,15 @@ On the server, credentials are stored in `/home/openrai/.env` (mode 600, owned b
 
 ```
 DHT_PRIVATE_KEY=<your_64_char_hex_private_key>
-# The seeder logs the derived PRODUCER_SIGNING_PUBKEY at startup. Copy that 64-character value into mirrors or a Status API for this producer; do not set it here.
+# The seeder logs PRODUCER_SIGNING_PUBKEY from the signed record at startup. Copy that 64-character value into mirrors or a Status API for this producer; do not set it here.
 OUTPUT_DIR=/opt/nano-snapshots
 ```
 
 This file is read by the systemd service via `EnvironmentFile=-/home/openrai/.env` and by `scripts/daily-snapshot.sh` when run manually.
+
+Only the pipeline and the status push use the key. The seeder announces a
+record the pipeline has already signed and never reads `DHT_PRIVATE_KEY`, so
+it can run as a separate user whose environment does not contain it.
 
 ---
 
@@ -424,13 +428,32 @@ pricing before creating the app or increasing capacity.
 
 ## Sequence Number
 
-The DHT mutable-item sequence is chosen by libtorrent from the current network
-value and is verified by reading the signed item back. This is the sole public
-sequence: it is shown by the Status API/dashboard and compared by mirrors.
-`publisher_state.json` also contains a local revision counter for producer
-bookkeeping, but it is not exposed to operators and must not be manually edited.
-A publication is not pushed to the dashboard until the exact DHT value has been
-verified and the seeder reports the matching torrent as loaded.
+The pipeline signs the DHT mutable item when it creates a torrent and writes
+it to `dht-record.<salt>.json` beside the torrent: public key, salt, sequence, info
+hash and signature. Each salt is its own stream with its own file. That file
+is also the counter. Each new record takes the
+sequence after the one it replaces, starting at 1. The seeder announces the
+record unchanged, reads it back, and re-announces it every 30 minutes, since
+DHT nodes drop an item that is not refreshed.
+
+This is the sole public sequence: it is shown by the Status API/dashboard and
+compared by mirrors. `publisher_state.json` also contains a local revision
+counter for producer bookkeeping, but it is not exposed to operators and must
+not be manually edited. A publication is not pushed to the dashboard until the
+exact DHT value has been verified and the seeder reports the matching torrent
+as loaded.
+
+Mirrors ignore a sequence that is not above the last one they accepted, so the
+counter must never go back. If the record file is lost, the next run would
+start again at 1. The announce helper refuses a record when the DHT already
+holds a higher sequence, and the seeder reports that in `dht_last_error`.
+Restore the counter by signing once with an explicit sequence above the last
+published one (the dashboard and every mirror's `mirror_state.json` show it):
+
+```
+python -m producer.cli publish --no-announce --sequence <last + 1> \
+  --snapshot-file "$OUTPUT_DIR/nano-ledger-snapshot.7z"
+```
 
 Producer read-back requires libtorrent's authoritative mutable-item response.
 The first signed response from a DHT lookup may be an older network view, so it
@@ -442,8 +465,8 @@ session and retained swarms while reloading the canonical torrent. If the
 seeder is stopped, the pipeline starts it. An unchanged upstream snapshot does
 not interrupt the seeder or force a DHT publication: its 30-minute republish
 loop maintains the mutable item and the hourly status-push timer keeps the
-dashboard current. The normal pipeline creates the torrent first and defers
-the only DHT put to that long-lived seeder. The seeder updates
+dashboard current. The normal pipeline creates the torrent and the signed
+record first and leaves the only DHT put to that long-lived seeder. The seeder updates
 `publisher_state.json` only after authoritative verification, so the dashboard
 cannot be advanced by a separate short-lived publisher race.
 

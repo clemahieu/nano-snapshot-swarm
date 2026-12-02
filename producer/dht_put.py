@@ -1,4 +1,4 @@
-"""Run the native explicit-sequence BEP 46 publisher."""
+"""Announce a signed DHT record with the native helper."""
 from __future__ import annotations
 
 import json
@@ -7,8 +7,8 @@ import subprocess
 from pathlib import Path
 
 
-def publish_with_highest_sequence(info_hash: str, salt: str) -> dict[str, int]:
-    """Publish with the configured native helper and validate its result."""
+def announce_record(record: dict) -> dict[str, int]:
+    """Announce ``record`` with the configured native helper and validate its result."""
     helper = os.environ.get("DHT_PUT_HELPER")
     if not helper:
         raise RuntimeError("DHT_PUT_HELPER is not configured")
@@ -17,7 +17,14 @@ def publish_with_highest_sequence(info_hash: str, salt: str) -> dict[str, int]:
         raise RuntimeError(f"DHT_PUT_HELPER is not executable: {helper_path}")
 
     completed = subprocess.run(
-        [str(helper_path), "--info-hash", info_hash, "--salt", salt],
+        [
+            str(helper_path),
+            "--public-key", record["public_key"],
+            "--salt", record["salt"],
+            "--sequence", str(record["sequence"]),
+            "--info-hash", record["info_hash"],
+            "--signature", record["signature"],
+        ],
         check=False,
         capture_output=True,
         text=True,
@@ -39,8 +46,11 @@ def publish_with_highest_sequence(info_hash: str, salt: str) -> dict[str, int]:
         observed_sequence,
     )):
         raise RuntimeError("native DHT publisher returned invalid sequence metadata")
-    if sequence <= observed_sequence:
-        raise RuntimeError("native DHT publisher did not advance the observed sequence")
+    if sequence != record["sequence"]:
+        raise RuntimeError(
+            f"native DHT publisher announced sequence {sequence}, "
+            f"not the record's {record['sequence']}"
+        )
     return {
         "sequence": sequence,
         "direct_acknowledgements": acknowledgements,

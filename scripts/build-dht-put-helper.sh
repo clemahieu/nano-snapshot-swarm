@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the explicit-sequence BEP 46 publisher against the host libtorrent ABI.
+# Build the helper that announces a signed DHT record, against the host libtorrent ABI.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

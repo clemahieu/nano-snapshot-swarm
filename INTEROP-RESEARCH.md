@@ -13,19 +13,20 @@ third-party BEP 46 consumers becomes a stated requirement.
 
 ## Current implementation
 
-`producer/torrent_create.py` creates hybrid v1+v2 torrents. `shared/bep46.py`
-publishes the raw 32-byte v2 info hash as the mutable item's value. Libtorrent
-bencodes and signs that value for the BEP 44 mutable-item protocol.
+`producer/torrent_create.py` creates hybrid v1+v2 torrents. The mutable item's
+value is the raw 32-byte v2 info hash. `producer/dht_record.py` signs it for
+the BEP 44 mutable-item protocol when the torrent is created.
 
 The publisher derives the mutable-item target from the Ed25519 public key and
-the configured salt. The seeder republishes the active value every 30 minutes.
+the configured salt. The seeder announces the signed record and re-announces it
+every 30 minutes without holding the key.
 Mirrors know the authority public key and salt, verify and consume the same
 value format, then join the referenced v2 torrent swarm.
 
 This preserves the required BEP 44 properties:
 
 - The value is signed by the authority key.
-- Updates are sequence-numbered by libtorrent.
+- Updates are sequence-numbered by a counter kept in the signed record.
 - The active item is republished while the seeder runs.
 - A mirror needs the authority public key and salt before querying the DHT.
 

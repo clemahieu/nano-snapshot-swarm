@@ -7,10 +7,16 @@ import pytest
 
 from producer import dht_put
 
+RECORD = {
+    "public_key": "12" * 32,
+    "salt": "daily",
+    "sequence": 1361,
+    "info_hash": "ab" * 32,
+    "signature": "34" * 64,
+}
 
-def test_native_publisher_uses_helper_and_checks_monotonic_result(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+
+def _helper(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stdout: dict) -> dict[str, object]:
     helper = tmp_path / "nano-dht-put"
     helper.write_text("#!/bin/sh\n")
     helper.chmod(0o700)
@@ -18,12 +24,10 @@ def test_native_publisher_uses_helper_and_checks_monotonic_result(
 
     class Result:
         returncode = 0
-        stdout = json.dumps(
-            {"sequence": 1361, "observed_sequence": 1360, "direct_acknowledgements": 7}
-        )
         stderr = ""
 
-    captured: dict[str, object] = {}
+    Result.stdout = json.dumps(stdout)
+    captured: dict[str, object] = {"helper": str(helper)}
 
     def fake_run(arguments: list[str], **kwargs: object) -> Result:
         captured["arguments"] = arguments
@@ -31,33 +35,43 @@ def test_native_publisher_uses_helper_and_checks_monotonic_result(
         return Result()
 
     monkeypatch.setattr(dht_put.subprocess, "run", fake_run)
+    return captured
 
-    result = dht_put.publish_with_highest_sequence("ab" * 32, "daily")
 
-    assert captured["arguments"] == [str(helper), "--info-hash", "ab" * 32, "--salt", "daily"]
+def test_native_publisher_is_given_the_finished_record_and_no_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    captured = _helper(
+        monkeypatch,
+        tmp_path,
+        {"sequence": 1361, "observed_sequence": 1361, "direct_acknowledgements": 7},
+    )
+
+    result = dht_put.announce_record(RECORD)
+
+    assert captured["arguments"] == [
+        captured["helper"],
+        "--public-key", "12" * 32,
+        "--salt", "daily",
+        "--sequence", "1361",
+        "--info-hash", "ab" * 32,
+        "--signature", "34" * 64,
+    ]
     assert result == {
         "sequence": 1361,
-        "observed_sequence": 1360,
+        "observed_sequence": 1361,
         "direct_acknowledgements": 7,
     }
 
 
-def test_native_publisher_rejects_nonadvancing_sequence(
+def test_native_publisher_rejects_a_sequence_other_than_the_record(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    helper = tmp_path / "nano-dht-put"
-    helper.write_text("#!/bin/sh\n")
-    helper.chmod(0o700)
-    monkeypatch.setenv("DHT_PUT_HELPER", str(helper))
+    _helper(
+        monkeypatch,
+        tmp_path,
+        {"sequence": 1362, "observed_sequence": 1360, "direct_acknowledgements": 7},
+    )
 
-    class Result:
-        returncode = 0
-        stdout = json.dumps(
-            {"sequence": 1360, "observed_sequence": 1360, "direct_acknowledgements": 7}
-        )
-        stderr = ""
-
-    monkeypatch.setattr(dht_put.subprocess, "run", lambda *_args, **_kwargs: Result())
-
-    with pytest.raises(RuntimeError, match="did not advance"):
-        dht_put.publish_with_highest_sequence("ab" * 32, "daily")
+    with pytest.raises(RuntimeError, match="not the record's 1361"):
+        dht_put.announce_record(RECORD)

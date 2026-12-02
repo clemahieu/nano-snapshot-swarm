@@ -5,9 +5,10 @@ Intended to run as a long-lived systemd service. On reload (e.g. after
 a new snapshot is published), it picks up the latest .torrent file and
 begins seeding immediately.
 
-If DHT_PRIVATE_KEY is set, the seeder also periodically publishes the
-snapshot's info hash to the DHT via BEP 46, keeping the mutable item
-alive without needing a separate short-lived publisher process.
+The seeder also keeps the snapshot's DHT pointer alive: it announces the
+record the pipeline signed (dht-record.json) and re-announces it before the
+DHT forgets it. It holds no private key and cannot change what the record
+points at.
 """
 from __future__ import annotations
 
@@ -25,12 +26,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from mirror.libtorrent_session import LibtorrentSession  # noqa: E402
-from producer.dht_put import publish_with_highest_sequence  # noqa: E402
+from producer.dht_put import announce_record  # noqa: E402
+from producer.dht_record import load_record, record_path  # noqa: E402
 from producer.publish import _wait_for_verified_snapshot  # noqa: E402
 from producer.retention import retained_torrent_pairs  # noqa: E402
-from shared.bep46 import build_dht_value  # noqa: E402
 from shared.metrics import SnapshotMetrics  # noqa: E402
-from shared.nano_identity import compute_bep46_target_id  # noqa: E402
 
 logger = logging.getLogger("producer.seeder")
 
@@ -80,38 +80,6 @@ def _record_verified_publication(
     )
 
 
-def _load_dht_keys() -> tuple[bytes, bytes] | None:
-    """Load DHT private key from env, return (privkey_64, pubkey_32) or None.
-
-    libtorrent's ed25519 expects the 64-byte *expanded* private key
-    (SHA-512 of the seed with clamping), NOT the NaCl format (seed || pubkey).
-    """
-    private_key_hex = os.environ.get("DHT_PRIVATE_KEY")
-    if not private_key_hex:
-        return None
-    try:
-        import hashlib
-
-        import nacl.signing
-
-        seed = bytes.fromhex(private_key_hex)
-        # Derive public key via NaCl
-        sk = nacl.signing.SigningKey(seed)
-        pubkey = bytes(sk.verify_key)
-
-        # Build libtorrent-format expanded private key:
-        # SHA-512(seed), then clamp first 32 bytes
-        expanded = bytearray(hashlib.sha512(seed).digest())
-        expanded[0] &= 248
-        expanded[31] &= 63
-        expanded[31] |= 64
-
-        return bytes(expanded), pubkey
-    except Exception as e:
-        logger.warning(f"Failed to load DHT_PRIVATE_KEY: {e}")
-        return None
-
-
 def _load_info_hash(data_dir: str) -> str | None:
     """Read torrent info hash from snapshot-meta.json."""
     meta_path = Path(data_dir) / "snapshot-meta.json"
@@ -150,98 +118,38 @@ def _load_original_filename(
     return value if isinstance(value, str) and value else None
 
 
-def _dht_publish(
-    session: LibtorrentSession,
-    privkey_64: bytes,
-    pubkey_32: bytes,
-    info_hash_hex: str,
-    salt: str,
-) -> dict[str, int | None]:
-    """Publish and read back the exact info hash on the live DHT session."""
-    value_bytes = build_dht_value(info_hash_hex)
-    target = compute_bep46_target_id(pubkey_32, salt)
-    last_error = "unknown publication error"
-    for attempt in range(1, 4):
-        helper_path = os.environ.get("DHT_PUT_HELPER")
-        if helper_path:
-            helper_result = publish_with_highest_sequence(info_hash_hex, salt)
-            dht_sequence = helper_result["sequence"]
-            acknowledgements = helper_result["direct_acknowledgements"]
-            logger.info(
-                "Native DHT mutable-item put completed: sequence=%s, "
-                "observed sequence=%s, direct acknowledgements=%s",
-                dht_sequence,
-                helper_result["observed_sequence"],
-                acknowledgements,
-            )
-        else:
-            logger.warning(
-                "DHT_PUT_HELPER is not configured; using libtorrent Python convenience "
-                "publisher without explicit highest-sequence control"
-            )
-            session.publish_dht_mutable_item(privkey_64, pubkey_32, value_bytes, salt)
-            put_alert = session.wait_for_dht_put(timeout=60, salt=salt)
-            dht_sequence = None
-            acknowledgements = None
-            if put_alert is not None:
-                dht_sequence = int(put_alert.extra.get("seq", 0))
-                acknowledgements = put_alert.extra.get("num_success")
-                logger.info(
-                    "DHT mutable-item put completed: sequence=%s, "
-                    "direct acknowledgements=%s",
-                    dht_sequence,
-                    acknowledgements,
-                )
-            else:
-                last_error = "no dht_put_alert"
-                logger.warning("DHT mutable-item put produced no completion alert")
-
-        verified = _wait_for_verified_snapshot(
-            session,
-            pubkey_32,
-            info_hash_hex,
-            salt,
-            timeout=120,
-        )
-        if verified is not None:
-            verified_sequence, _ = verified
-            if dht_sequence is not None and verified_sequence < dht_sequence:
-                last_error = (
-                    f"authoritative read-back sequence {verified_sequence} is below "
-                    f"put sequence {dht_sequence}"
-                )
-                logger.warning("Ignoring stale DHT mutable-item read-back: %s", last_error)
-                verified = None
-            else:
-                logger.info(
-                    "DHT mutable item verified: sequence=%s, "
-                    "info_hash=%s...",
-                    verified_sequence,
-                    info_hash_hex[:16],
-                )
-                return {
-                    "sequence": verified_sequence,
-                    "direct_acknowledgements": acknowledgements,
-                }
-        if verified is None and not last_error.startswith("authoritative read-back sequence"):
-            last_error = "read-back did not contain the exact signed snapshot"
-        if dht_sequence is not None:
-            logger.warning(
-                "DHT put completed but read-back did not verify; "
-                "continuing without republishing to preserve sequence monotonicity"
-            )
-            break
-        if attempt < 3:
-            logger.warning(
-                "DHT mutable-item read-back did not verify; retrying attempt %s/3",
-                attempt + 1,
-            )
-            time.sleep(5)
-
-    raise RuntimeError(
-        f"DHT publication was not verified for info_hash "
-        f"{info_hash_hex[:16]}... (target ID (SHA-1)={target.hex()[:16]}..., {last_error})"
+def _dht_publish(session: LibtorrentSession, record: dict) -> dict[str, int]:
+    """Announce the signed record and read the same record back from the DHT."""
+    announced = announce_record(record)
+    logger.info(
+        "DHT mutable-item announce completed: sequence=%s, observed sequence=%s, "
+        "direct acknowledgements=%s",
+        announced["sequence"],
+        announced["observed_sequence"],
+        announced["direct_acknowledgements"],
     )
+    verified = _wait_for_verified_snapshot(
+        session,
+        bytes.fromhex(record["public_key"]),
+        record["info_hash"],
+        record["salt"],
+        timeout=120,
+    )
+    if verified is None or verified[0] != record["sequence"]:
+        found = "nothing matching" if verified is None else f"sequence {verified[0]}"
+        raise RuntimeError(
+            f"DHT publication was not verified for info_hash {record['info_hash'][:16]}...: "
+            f"announced sequence {record['sequence']}, read back {found}"
+        )
+    logger.info(
+        "DHT mutable item verified: sequence=%s, info_hash=%s...",
+        record["sequence"],
+        record["info_hash"][:16],
+    )
+    return {
+        "sequence": record["sequence"],
+        "direct_acknowledgements": announced["direct_acknowledgements"],
+    }
 
 
 def _load_current_torrent(
@@ -309,21 +217,24 @@ def main() -> None:
     # Everything the seeder itself writes. Apart from this directory it only
     # reads, so OUTPUT_DIR can be read-only to the user it runs as.
     state_dir = os.environ.get("SEEDER_STATE_DIR") or data_dir
-    salt = os.environ.get("DHT_SALT", "daily")
+    record_file = record_path(Path(data_dir), os.environ.get("DHT_SALT", "daily"))
     snapshot_path = Path(data_dir) / SNAPSHOT_NAME
     torrent_path = Path(data_dir) / f"{SNAPSHOT_NAME}.torrent"
 
-    # Load and identify the DHT signer before checking the current artifact, so
-    # an operator can recover the mirror-facing public key from any startup log.
-    dht_keys = _load_dht_keys()
-    if dht_keys:
-        logger.info("DHT publishing enabled (DHT_PRIVATE_KEY set)")
+    # Identify the DHT signer before checking the current artifact, so an
+    # operator can recover the mirror-facing public key from any startup log.
+    try:
+        startup_record = load_record(record_file)
+    except Exception as exc:
+        startup_record = None
+        logger.error("Signed DHT record is unusable: %s", exc)
+    if startup_record:
         logger.info(
             "Verification using PRODUCER_SIGNING_PUBKEY: %s",
-            dht_keys[1].hex(),
+            startup_record["public_key"],
         )
     else:
-        logger.info("DHT publishing disabled (no DHT_PRIVATE_KEY)")
+        logger.info("No signed DHT record at %s yet", record_file)
 
     if not snapshot_path.exists():
         logger.error(f"Snapshot file not found: {snapshot_path}")
@@ -407,23 +318,23 @@ def main() -> None:
         nonlocal last_dht_publish, last_dht_sequence
         nonlocal last_dht_acknowledgements, last_dht_error
         nonlocal last_dht_attempt, last_dht_attempt_at, dht_verified
-        if not dht_keys or not session._session:
-            dht_verified = False
-            last_dht_error = "DHT_PRIVATE_KEY is not configured"
-            return
-        dht_nodes = session.dht_node_count()
-        logger.info("DHT has %s nodes, publishing current torrent...", dht_nodes)
-        privkey_64, pubkey_32 = dht_keys
         last_dht_attempt += 1
         last_dht_attempt_at = time.time()
         try:
-            result = _dht_publish(
-                session,
-                privkey_64,
-                pubkey_32,
-                current_info_hash,
-                salt,
+            record = load_record(record_file)
+            if record is None:
+                raise RuntimeError(f"no signed DHT record at {record_file}")
+            if record["info_hash"] != current_info_hash:
+                raise RuntimeError(
+                    f"signed DHT record points at {record['info_hash'][:16]}..., "
+                    f"not the loaded torrent {current_info_hash[:16]}..."
+                )
+            logger.info(
+                "DHT has %s nodes, announcing sequence %s...",
+                session.dht_node_count(),
+                record["sequence"],
             )
+            result = _dht_publish(session, record)
             last_dht_publish = time.time()
             last_dht_sequence = int(result["sequence"])
             last_dht_acknowledgements = result["direct_acknowledgements"]
@@ -475,10 +386,10 @@ def main() -> None:
             except Exception as exc:
                 logger.error("Canonical torrent reload failed: %s", exc)
 
-        # DHT publishing (every 30 min)
-        if dht_keys and (
-            now - last_dht_attempt_at
-        ) >= (DHT_REPUBLISH_INTERVAL if dht_verified else DHT_FAILURE_RETRY_INTERVAL):
+        # Re-announce the record before DHT nodes expire it (every 30 min)
+        if (now - last_dht_attempt_at) >= (
+            DHT_REPUBLISH_INTERVAL if dht_verified else DHT_FAILURE_RETRY_INTERVAL
+        ):
             try:
                 publish_current()
             except Exception as exc:
@@ -522,7 +433,7 @@ def main() -> None:
                 "torrent_name": status.name,
                 "uptime_seconds": int(now - started_at),
                 "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-                "dht_publishing": dht_keys is not None,
+                "dht_publishing": record_file.exists(),
                 "torrent_info_hash": current_info_hash,
                 "dht_verified": dht_verified,
                 "dht_sequence": last_dht_sequence,

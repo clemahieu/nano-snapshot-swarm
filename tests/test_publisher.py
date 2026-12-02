@@ -182,57 +182,53 @@ def test_publication_does_not_persist_state_without_verified_readback(
     }
 
 
-def test_completed_put_is_not_republished_when_readback_is_delayed(
+def _record(sequence: int = 55) -> dict:
+    from producer.dht_record import sign_record
+
+    return sign_record(PRIVATE_KEY, "ab" * 32, "daily", sequence)
+
+
+def _announced(sequence: int = 55) -> dict:
+    return {"sequence": sequence, "observed_sequence": sequence - 1, "direct_acknowledgements": 7}
+
+
+def test_seeder_announces_the_signed_record_and_reads_it_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class DelayedReadbackSession(FakeDHTSession):
-        def __init__(self, **kwargs: object) -> None:
-            super().__init__(**kwargs)
-            self.publish_count = 0
-
-        def publish_dht_mutable_item(
-            self, private_key: bytes, public_key: bytes, value: bytes, salt: str
-        ) -> None:
-            self.publish_count += 1
-            super().publish_dht_mutable_item(private_key, public_key, value, salt)
-
-    session = DelayedReadbackSession()
-    from producer import seeder as seeder_module
-
-    monkeypatch.setattr(seeder_module, "_wait_for_verified_snapshot", lambda *args, **kwargs: None)
-
-    with pytest.raises(RuntimeError, match="not verified"):
-        seeder_module._dht_publish(
-            session,
-            bytes(64),
-            _public_key(),
-            "ab" * 32,
-            "daily",
-        )
-
-    assert session.publish_count == 1
-
-
-def test_native_publisher_is_used_when_configured(monkeypatch: pytest.MonkeyPatch) -> None:
     from producer import seeder as seeder_module
 
     session = FakeDHTSession()
-    monkeypatch.setenv("DHT_PUT_HELPER", "/opt/nano-dht-put")
+    session.info_hash = "ab" * 32
+    announced: list[dict] = []
     monkeypatch.setattr(
-        seeder_module,
-        "publish_with_highest_sequence",
-        lambda _info_hash, _salt: {
-            "sequence": 1361,
-            "observed_sequence": 1360,
-            "direct_acknowledgements": 7,
-        },
-    )
-    monkeypatch.setattr(
-        seeder_module,
-        "_wait_for_verified_snapshot",
-        lambda *_args, **_kwargs: (1361, "ab" * 32),
+        seeder_module, "announce_record", lambda record: announced.append(record) or _announced()
     )
 
-    result = seeder_module._dht_publish(session, bytes(64), _public_key(), "ab" * 32, "daily")
+    result = seeder_module._dht_publish(session, _record())
 
-    assert result == {"sequence": 1361, "direct_acknowledgements": 7}
+    assert announced == [_record()]
+    assert result == {"sequence": 55, "direct_acknowledgements": 7}
+
+
+def test_seeder_announce_is_unverified_until_the_same_sequence_reads_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from producer import seeder as seeder_module
+
+    monkeypatch.setattr(seeder_module, "announce_record", lambda _record: _announced(56))
+    monkeypatch.setattr(
+        seeder_module, "_wait_for_verified_snapshot", lambda *_args, **_kwargs: (55, "ab" * 32)
+    )
+
+    with pytest.raises(RuntimeError, match="announced sequence 56, read back sequence 55"):
+        seeder_module._dht_publish(FakeDHTSession(), _record(56))
+
+
+def test_seeder_holds_no_signing_key() -> None:
+    seeder = Path("producer/seeder.py").read_text()
+    helper = Path("producer/dht_put_helper.cpp").read_text()
+
+    for source in (seeder, helper):
+        assert "DHT_PRIVATE_KEY" not in source
+        assert "secret_key" not in source
+        assert "sign_mutable_item" not in source
