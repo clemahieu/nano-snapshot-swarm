@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -80,23 +81,40 @@ def snapshot(node: dict[str, Path]) -> Path:
     )
 
 
-def test_archive_holds_the_ledger_copy_under_the_node_filename(node, tmp_path) -> None:
+def test_archive_decompresses_from_a_pipe_to_the_ledger_copy(node) -> None:
     live = (node["data"] / "data.ldb").read_bytes()
 
     archive = snapshot(node)
 
-    assert archive == node["work"] / "Nano_64_2026_12_02_15.7z"
-    extracted = tmp_path / "extracted"
-    subprocess.run(["7z", "x", f"-o{extracted}", str(archive)], check=True, capture_output=True)
-    assert [path.name for path in extracted.iterdir()] == ["data.ldb"]
-    assert (extracted / "data.ldb").read_bytes() == live
+    assert archive == node["work"] / "Nano_64_2026_12_02_15.ldb.zst"
+    streamed = subprocess.run(
+        ["zstd", "-d", "-c"], input=archive.read_bytes(), check=True, capture_output=True
+    )
+    assert streamed.stdout == live
+
+
+def test_zstd_is_not_asked_to_create_the_archive_itself(node, tmp_path, monkeypatch) -> None:
+    # zstd copies the input's owner onto a file it creates; the pipeline's
+    # sandbox kills it for that call, so the archive arrives through stdout.
+    shim_dir = tmp_path / "shim"
+    shim_dir.mkdir()
+    shim = shim_dir / "zstd"
+    shim.write_text(
+        f'#!/bin/sh\necho "$*" >> "{tmp_path}/zstd-args"\nexec {shutil.which("zstd")} "$@"\n'
+    )
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim_dir}{os.pathsep}{os.environ['PATH']}")
+
+    snapshot(node)
+
+    assert "-o" not in (tmp_path / "zstd-args").read_text().split()
 
 
 def test_only_the_archive_and_its_measurements_are_left_behind(node) -> None:
     snapshot(node)
 
     assert sorted(path.name for path in node["work"].iterdir()) == [
-        "Nano_64_2026_12_02_15.7z",
+        "Nano_64_2026_12_02_15.ldb.zst",
         "source-meta.json",
     ]
     assert [path.name for path in node["data"].iterdir()] == ["data.ldb"]

@@ -25,6 +25,16 @@ parse_boolean_env() {
     esac
 }
 
+# The archive's file name inside the torrent, which says what format the
+# source yields. shared/snapshot_name.py holds the same rule for the Python side.
+snapshot_name() {
+    if [[ "${SNAPSHOT_SOURCE:-upstream}" == nano-node ]]; then
+        printf 'nano-ledger-snapshot.ldb.zst\n'
+    else
+        printf 'nano-ledger-snapshot.7z\n'
+    fi
+}
+
 # Which systemd manager runs the producer units: the invoking user's, or the
 # system one when the units are installed system-wide with their own users.
 producer_systemctl() {

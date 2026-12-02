@@ -8,8 +8,9 @@ transaction-consistent copy beside it while the daemon keeps running; the copy
 is then moved into a handoff directory.
 
 ``archive`` runs as the pipeline's user. It claims the copy from the handoff
-directory and cleans and compresses it. It never opens the node's
-data directory, so the pipeline needs no access to it.
+directory and cleans and compresses it with zstd, which a reader can
+decompress while it downloads. It never opens the node's data directory, so
+the pipeline needs no access to it.
 """
 
 from __future__ import annotations
@@ -24,7 +25,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-ARCHIVE_NAME_FORMAT = "Nano_64_%Y_%m_%d_%H.7z"
+ARCHIVE_NAME_FORMAT = "Nano_64_%Y_%m_%d_%H.ldb.zst"
+# Measured on a 130 GB ledger. Long-distance matching does most of the work:
+# without it level 3 leaves 73% of the size, with it 48%. Level 9 reaches 47%,
+# the size of the 7z archive this replaces, in about a quarter of an hour;
+# level 12 saves one more point for half as much time again. A window larger
+# than 2^27 would make every reader pass --long itself.
+ZSTD_OPTIONS = ("-9", "--long=27")
 LEDGER_FILENAME = "data.ldb"
 NODE_SNAPSHOT_FILENAME = "snapshot.ldb"
 SCRATCH_DIRNAME = "ledger"
@@ -138,7 +145,18 @@ def create_snapshot(
             f"({cemented_block_count} cemented) to {archive.name}"
         )
         partial.unlink(missing_ok=True)
-        run(["7z", "a", "-t7z", f"-mmt{threads}", str(partial), LEDGER_FILENAME], cwd=scratch)
+        # Written through stdout: given an output path, zstd finishes by giving
+        # the archive the ledger's owner, a system call the pipeline's sandbox
+        # kills it for.
+        with partial.open("wb") as compressed:
+            zstd = subprocess.run(
+                ["zstd", *ZSTD_OPTIONS, f"-T{threads}", "-q", "-c", str(ledger)],
+                stdout=compressed,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+        if zstd.returncode != 0:
+            raise SnapshotError(f"zstd exited {zstd.returncode}: {zstd.stderr.strip()}")
         os.replace(partial, archive)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)

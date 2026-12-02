@@ -13,10 +13,13 @@ For protocol mechanics, use the specifications and library reference: [BEP 9
 
 ## What is published
 
-The current snapshot is one canonical archive:
+The current snapshot is one canonical archive. Its name says which format the
+producer publishes: a 7z archive taken from an upstream index, or the ledger
+file compressed with zstd when the producer builds it from its own node.
 
 ```text
 nano-ledger-snapshot.7z
+nano-ledger-snapshot.ldb.zst
 ```
 
 two identifiers for the same torrent:

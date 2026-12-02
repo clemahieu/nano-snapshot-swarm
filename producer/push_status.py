@@ -13,6 +13,8 @@ from pathlib import Path
 
 from nacl.signing import SigningKey
 
+from shared.snapshot_name import SNAPSHOT_NAME
+
 
 class PublicationStateError(Exception):
     pass
@@ -50,6 +52,8 @@ def sign_push(private_key_hex: str, payload: dict) -> str:
 
 
 def get_archive_listing(snapshot_path: str) -> str | None:
+    if not snapshot_path.endswith(".7z"):
+        return None
     try:
         p = Path(snapshot_path).resolve()
         result = subprocess.run(
@@ -161,7 +165,7 @@ def main() -> int:
     parser.add_argument("--meta-file", default="snapshot-meta.json")
     parser.add_argument("--torrent-file", required=True)
     parser.add_argument("--snapshot-file", required=True)
-    parser.add_argument("--torrent-name", default="nano-ledger-snapshot.7z")
+    parser.add_argument("--torrent-name", default=SNAPSHOT_NAME)
     parser.add_argument("--piece-size", type=int, default=32 * 1024 * 1024)
     args = parser.parse_args()
 

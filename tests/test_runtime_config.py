@@ -42,3 +42,32 @@ def test_shell_boolean_parser_rejects_non_boolean_values() -> None:
 
     assert result.returncode == 2
     assert "TEST_BOOLEAN must be true or false" in result.stderr
+
+
+def shell_snapshot_name(source: str | None) -> str:
+    environment = os.environ.copy()
+    environment.pop("SNAPSHOT_SOURCE", None)
+    if source is not None:
+        environment["SNAPSHOT_SOURCE"] = source
+    return subprocess.run(
+        ["bash", "-c", 'source "$1"; snapshot_name', "bash", str(RUNTIME_CONFIG)],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+def test_archive_name_says_which_format_the_source_yields() -> None:
+    from shared.snapshot_name import snapshot_name
+
+    assert snapshot_name("upstream") == "nano-ledger-snapshot.7z"
+    assert snapshot_name("nano-node") == "nano-ledger-snapshot.ldb.zst"
+
+
+def test_shell_and_python_agree_on_the_archive_name() -> None:
+    from shared.snapshot_name import snapshot_name
+
+    assert shell_snapshot_name(None) == snapshot_name("upstream")
+    assert shell_snapshot_name("upstream") == snapshot_name("upstream")
+    assert shell_snapshot_name("nano-node") == snapshot_name("nano-node")

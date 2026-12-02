@@ -4,6 +4,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$REPO_DIR/scripts/runtime-config.sh"
 OUTPUT_DIR="${OUTPUT_DIR:-$HOME/nano-snapshots}"
 STATUS_API_URL="${STATUS_API_URL:-}"  # Use the direct Fly hostname unless Cloudflare permits POST /api/push
 STATIC_SITE_DIR="${STATIC_SITE_DIR:-}"
@@ -16,8 +17,8 @@ fi
 
 META_FILE="${OUTPUT_DIR}/snapshot-meta.json"
 STATE_FILE="${PUBLISHER_STATE_FILE:-${REPO_DIR}/publisher_state.json}"
-TORRENT_FILE="${OUTPUT_DIR}/nano-ledger-snapshot.7z.torrent"
-SNAPSHOT_FILE="${OUTPUT_DIR}/nano-ledger-snapshot.7z"
+SNAPSHOT_FILE="${OUTPUT_DIR}/$(snapshot_name)"
+TORRENT_FILE="${SNAPSHOT_FILE}.torrent"
 
 cd "$REPO_DIR"
 source .venv/bin/activate

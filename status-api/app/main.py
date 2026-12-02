@@ -45,7 +45,9 @@ MAGNET_TRACKERS = (
     "udp://tracker.opentrackr.org:1337/announce",
     "udp://tracker.torrent.eu.org:451/announce",
 )
-CANONICAL_TORRENT_NAME = "nano-ledger-snapshot.7z"
+# One per archive format a producer can publish: 7z from an upstream index,
+# zstd when it builds the archive from its own node.
+CANONICAL_TORRENT_NAMES = ("nano-ledger-snapshot.7z", "nano-ledger-snapshot.ldb.zst")
 
 
 def _site_settings() -> dict:
@@ -241,7 +243,7 @@ def push(payload: PushRequest) -> JSONResponse:
 
     if not verify_push(payload, PRODUCER_SIGNING_PUBKEY):
         raise HTTPException(status_code=401, detail="Invalid signature")
-    if payload.torrent_name != CANONICAL_TORRENT_NAME:
+    if payload.torrent_name not in CANONICAL_TORRENT_NAMES:
         raise HTTPException(status_code=422, detail="Unexpected torrent name")
 
     torrent_bytes = _decode_torrent(payload)

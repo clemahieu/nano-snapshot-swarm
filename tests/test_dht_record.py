@@ -82,7 +82,7 @@ def test_salt_that_cannot_name_a_file_is_refused(tmp_path: Path, salt: str) -> N
 
 
 def _publish(tmp_path: Path, monkeypatch, info_hash: str, sequence: int | None = None) -> dict:
-    snapshot = tmp_path / cli.CANONICAL_SNAPSHOT_NAME
+    snapshot = tmp_path / cli.SNAPSHOT_NAME
     snapshot.write_bytes(b"archive")
     monkeypatch.setattr(
         cli,

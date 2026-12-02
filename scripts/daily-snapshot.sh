@@ -159,14 +159,14 @@ else
 fi
 
 # Stable name for torrenting (changing filenames = new info hash = no delta reuse)
-STABLE_NAME="nano-ledger-snapshot.7z"
+STABLE_NAME=$(snapshot_name)
 STABLE_FILE="${OUTPUT_DIR}/${STABLE_NAME}"
 META_FILE="${OUTPUT_DIR}/snapshot-meta.json"
 CURRENT_STABLE_TARGET=$(readlink -f "$STABLE_FILE" 2>/dev/null || true)
 
 # --- Step 2: Clean up stale files ---
 # Bug 4 fix: also clean stale .partial and .aria2 files from old snapshots
-for STALE_FILE in "$WORK_DIR"/*.7z "$WORK_DIR"/*.7z.partial "$WORK_DIR"/*.7z.aria2; do
+for STALE_FILE in "$WORK_DIR"/*.7z "$WORK_DIR"/*.zst "$WORK_DIR"/*.7z.partial "$WORK_DIR"/*.zst.partial "$WORK_DIR"/*.7z.aria2; do
     [ -f "$STALE_FILE" ] || continue
     STALE_BASE=$(basename "$STALE_FILE")
     # Keep files matching the current snapshot

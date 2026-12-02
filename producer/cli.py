@@ -11,7 +11,6 @@ SCRIPT_DIR = Path(__file__).parent.resolve()
 PROJECT_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(PROJECT_ROOT))  # noqa: E402
 
-CANONICAL_SNAPSHOT_NAME = "nano-ledger-snapshot.7z"
 
 from producer.dht_record import (  # noqa: E402
     RecordError,
@@ -28,6 +27,7 @@ from producer.validation_fixture import (  # noqa: E402
     create_validation_fixture,
     parse_size_bytes,
 )
+from shared.snapshot_name import SNAPSHOT_NAME  # noqa: E402
 
 
 def cmd_publish(args: argparse.Namespace) -> None:
@@ -40,7 +40,7 @@ def cmd_publish(args: argparse.Namespace) -> None:
     snapshot_file = args.snapshot_file
     if not snapshot_file:
         output_dir = args.output_dir or os.environ.get("OUTPUT_DIR", ".")
-        candidate = os.path.join(output_dir, "nano-ledger-snapshot.7z")
+        candidate = os.path.join(output_dir, SNAPSHOT_NAME)
         if os.path.exists(candidate):
             snapshot_file = candidate
         else:
@@ -54,9 +54,9 @@ def cmd_publish(args: argparse.Namespace) -> None:
         print(f"ERROR: Snapshot file not found: {snapshot_file}", file=sys.stderr)
         sys.exit(1)
     if getattr(args, "require_canonical_name", True) and (
-        Path(snapshot_file).name != CANONICAL_SNAPSHOT_NAME
+        Path(snapshot_file).name != SNAPSHOT_NAME
     ):
-        print(f"ERROR: Snapshot file must be named {CANONICAL_SNAPSHOT_NAME}", file=sys.stderr)
+        print(f"ERROR: Snapshot file must be named {SNAPSHOT_NAME}", file=sys.stderr)
         sys.exit(1)
 
     print(f"Creating torrent for: {snapshot_file}")
@@ -149,8 +149,7 @@ def main() -> None:
     pub_parser.add_argument(
         "--snapshot-file",
         default=None,
-        help="Path to snapshot file (e.g. nano-ledger-snapshot.7z). "
-        "Falls back to OUTPUT_DIR/nano-ledger-snapshot.7z",
+        help=f"Path to the snapshot file. Falls back to OUTPUT_DIR/{SNAPSHOT_NAME}",
     )
     pub_parser.add_argument(
         "--output-dir",

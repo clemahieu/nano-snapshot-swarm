@@ -9,6 +9,7 @@ Notes for running the authority side: generating keys, publishing snapshots, and
 - `aria2c` — resumable upstream archive download
 - `jq` — authoritative aria2 JSON-RPC progress monitoring
 - `7z` — archive inspection for the status push and optional validation fixtures
+- `zstd` — compresses the archive when it is built from a local node (`SNAPSHOT_SOURCE=nano-node`)
 - Python 3.12+
 - `uv` — [Astral uv](https://github.com/astral-sh/uv) package manager
 
@@ -136,9 +137,12 @@ can reach the other's files:
 `nano_node --snapshot` writes a compacted copy of the live ledger; the copy
 unit moves it into the handoff directory. On its next run the pipeline claims
 it there, clears the unchecked, peer and online-weight tables, reads its block
-counts, and compresses it to
-`Nano_64_<year>_<month>_<day>_<hour>.7z`. Publication then proceeds exactly as
-for a downloaded archive. With no copy waiting, the pipeline exits without
+counts, and compresses it with zstd to
+`Nano_64_<year>_<month>_<day>_<hour>.ldb.zst`. The archive is the ledger file
+itself and not a 7z container, so a reader can decompress it while it
+downloads. Its name inside the torrent is `nano-ledger-snapshot.ldb.zst`,
+where an upstream archive is `nano-ledger-snapshot.7z`. Publication then
+proceeds exactly as for a downloaded archive. With no copy waiting, the pipeline exits without
 doing anything, so the snapshot cadence is the copy timer's.
 
 Set up the handoff directory with a group shared by the two users and no one
@@ -171,7 +175,7 @@ NANO_LEDGER_HANDOFF_DIR=/var/nanocurrency/snapshot-handoff
 
 The copy needs free space for one more ledger; the archive step needs free
 space for the copy's size again plus `SNAPSHOT_DISK_SAFETY_BYTES`. `nano_node`
-and `7z` must be on the pipeline user's `PATH`; set `NANO_NODE_BIN` to use
+and `zstd` must be on the pipeline user's `PATH`; set `NANO_NODE_BIN` to use
 another binary.
 
 ### Placeholder producer test mode
@@ -351,7 +355,7 @@ ARCHIVE_URL_BASE=https://download.example.org
 ```
 
 The command is run for each new archive, before the torrent is created, with
-the archive's path and its file name (`Nano_64_YYYY_MM_DD_HH.7z`) as arguments.
+the archive's path and its dated file name as arguments.
 It must leave the file at `ARCHIVE_URL_BASE/<file name>`; pruning older
 uploads is the command's own business. Once it succeeds, the address is listed
 in the `.torrent` as a web seed, so clients fetch from it beside the swarm,
@@ -363,7 +367,11 @@ The status page then offers one address that never changes, `/latest`,
 which redirects to the current archive:
 
 ```bash
+# an upstream 7z archive
 wget -O snapshot.7z https://<your status page>/latest
+
+# a node-built zstd archive, decompressed as it arrives with nothing else on disk
+wget -qO- https://<your status page>/latest | zstd -d > data.ldb
 ```
 
 The Status API answers it itself. The static export writes it to a

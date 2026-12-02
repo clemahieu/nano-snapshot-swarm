@@ -23,6 +23,7 @@ from producer.push_status import (
     build_push_payload,
     load_published_snapshot,
 )
+from shared.snapshot_name import SNAPSHOT_NAME
 
 STATUS_API_DIR = Path(__file__).resolve().parent.parent / "status-api"
 INDEX_FILENAME = "index.html"
@@ -86,7 +87,7 @@ def main() -> int:
     parser.add_argument("--meta-file", default="snapshot-meta.json")
     parser.add_argument("--torrent-file", required=True)
     parser.add_argument("--snapshot-file", required=True)
-    parser.add_argument("--torrent-name", default="nano-ledger-snapshot.7z")
+    parser.add_argument("--torrent-name", default=SNAPSHOT_NAME)
     parser.add_argument("--piece-size", type=int, default=32 * 1024 * 1024)
     args = parser.parse_args()
 

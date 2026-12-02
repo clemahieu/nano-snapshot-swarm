@@ -112,6 +112,31 @@ class TestPush:
         finally:
             main_module.PRODUCER_SIGNING_PUBKEY = original_pubkey
 
+    def test_push_accepts_the_zstd_archive_name_of_a_node_built_snapshot(
+        self, client, sample_push_payload
+    ):
+        payload, pubkey_hex = sample_push_payload
+        import app.main as main_module
+
+        from producer.push_status import sign_push
+
+        original_pubkey = main_module.PRODUCER_SIGNING_PUBKEY
+        main_module.PRODUCER_SIGNING_PUBKEY = pubkey_hex
+        try:
+            payload["torrent_name"] = "nano-ledger-snapshot.ldb.zst"
+            payload["signature"] = sign_push(
+                "e06d3183d14159228433ed599221b80bd0a5ce8352e4bdf0262f76786ef1c74d", payload
+            )
+            assert client.post("/api/push", json=payload).status_code == 200
+            status = client.get("/api/status").json()
+            assert status["named_torrent_download_url"].endswith(
+                "/nano-ledger-snapshot.ldb.zst.torrent"
+            )
+        finally:
+            main_module.PRODUCER_SIGNING_PUBKEY = original_pubkey
+            main_module._current_status = None
+            main_module._torrent_bytes = b""
+
     def test_push_replay_rejected(self, client, sample_push_payload):
         payload, pubkey_hex = sample_push_payload
         import app.main as main_module

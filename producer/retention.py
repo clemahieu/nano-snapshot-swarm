@@ -5,7 +5,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-SNAPSHOT_NAME = "nano-ledger-snapshot.7z"
+from shared.snapshot_name import SNAPSHOT_NAME
+
 RETENTION_DIRNAME = "retained"
 
 

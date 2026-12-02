@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seed the latest nano-ledger-snapshot.7z torrent via libtorrent.
+"""Seed the latest snapshot torrent via libtorrent.
 
 Intended to run as a long-lived systemd service. On reload (e.g. after
 a new snapshot is published), it picks up the latest .torrent file and
@@ -31,10 +31,10 @@ from producer.dht_record import load_record, record_path  # noqa: E402
 from producer.publish import _wait_for_verified_snapshot  # noqa: E402
 from producer.retention import retained_torrent_pairs  # noqa: E402
 from shared.metrics import SnapshotMetrics  # noqa: E402
+from shared.snapshot_name import SNAPSHOT_NAME  # noqa: E402
 
 logger = logging.getLogger("producer.seeder")
 
-SNAPSHOT_NAME = "nano-ledger-snapshot.7z"
 DHT_REPUBLISH_INTERVAL = 1800  # 30 minutes
 DHT_FAILURE_RETRY_INTERVAL = 300  # 5 minutes
 SEEDING_HEARTBEAT_INTERVAL = 300  # 5 minutes

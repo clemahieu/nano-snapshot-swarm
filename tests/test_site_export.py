@@ -141,6 +141,7 @@ def test_status_script_exports_then_runs_the_operator_publish_command(tmp_path: 
     (repo / "scripts").mkdir(parents=True)
     script = repo / "scripts/push-snapshot-status.sh"
     script.write_text(Path("scripts/push-snapshot-status.sh").read_text())
+    (repo / "scripts/runtime-config.sh").write_text(Path("scripts/runtime-config.sh").read_text())
     venv_bin = repo / ".venv/bin"
     venv_bin.mkdir(parents=True)
     (venv_bin / "activate").write_text("")
@@ -174,6 +175,7 @@ def test_status_script_reads_the_state_file_the_operator_names(tmp_path: Path) -
     (repo / "scripts").mkdir(parents=True)
     script = repo / "scripts/push-snapshot-status.sh"
     script.write_text(Path("scripts/push-snapshot-status.sh").read_text())
+    (repo / "scripts/runtime-config.sh").write_text(Path("scripts/runtime-config.sh").read_text())
     venv_bin = repo / ".venv/bin"
     venv_bin.mkdir(parents=True)
     (venv_bin / "activate").write_text("")

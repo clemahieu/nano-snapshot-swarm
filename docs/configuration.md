@@ -104,7 +104,7 @@ docker run --rm \
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `OUTPUT_DIR` | `.` for `producer.cli`; `~/nano-snapshots` for the pipeline and seeder | No | Output directory for `.7z`, `.torrent`, and metadata files |
+| `OUTPUT_DIR` | `.` for `producer.cli`; `~/nano-snapshots` for the pipeline and seeder | No | Output directory for the archive, `.torrent`, and metadata files |
 | `DHT_PRIVATE_KEY` | — | **Yes** for the pipeline and status push; unused by the seeder | Ed25519 private key (hex, 64 chars) |
 | `DHT_SALT` | `daily` | No | DHT salt namespace |
 | `SNAPSHOT_RETENTION_COUNT` | `0` | No | Non-negative count of prior archive-plus-torrent pairs to retain and seed; `0` retains only the current snapshot |
@@ -145,7 +145,7 @@ python -m producer.cli validation-fixture publish [flags]
 
 | Flag | Description |
 |---|---|
-| `--snapshot-file` | Path to the canonical `nano-ledger-snapshot.7z` archive (defaults to `OUTPUT_DIR/nano-ledger-snapshot.7z`) |
+| `--snapshot-file` | Path to the canonical archive (defaults to the one in `OUTPUT_DIR`): `nano-ledger-snapshot.7z`, or `nano-ledger-snapshot.ldb.zst` with `SNAPSHOT_SOURCE=nano-node` |
 | `--output-dir` | Output directory for auto-detecting the snapshot file |
 | `--private-key` | Ed25519 private key hex (overrides `DHT_PRIVATE_KEY`) |
 | `--piece-size` | Torrent piece size in bytes (default: 32 MiB) |
@@ -168,8 +168,8 @@ Push snapshot metadata and `.torrent` file to the status API after publishing.
 | `--state-file` | Path to publisher state file (default: `publisher_state.json`) |
 | `--meta-file` | Path to snapshot metadata file (default: `snapshot-meta.json`) |
 | `--torrent-file` | Path to `.torrent` file |
-| `--snapshot-file` | Path to `.7z` snapshot file |
-| `--torrent-name` | Torrent name/filename (default: `nano-ledger-snapshot.7z`) |
+| `--snapshot-file` | Path to the snapshot archive |
+| `--torrent-name` | Torrent name/filename (default: the canonical archive name for `SNAPSHOT_SOURCE`) |
 | `--piece-size` | Torrent piece size in bytes (default: 32 MiB) |
 
 #### `validation-fixture create`
