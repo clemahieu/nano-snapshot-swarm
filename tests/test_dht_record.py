@@ -99,6 +99,7 @@ def _publish(tmp_path: Path, monkeypatch, info_hash: str, sequence: int | None =
             state_file=str(tmp_path / "unused.json"),
             dry_run=False,
             no_announce=True,
+            web_seed=None,
             sequence=sequence,
             salt="daily",
         )

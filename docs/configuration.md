@@ -118,6 +118,8 @@ docker run --rm \
 | `STATUS_API_URL` | _(empty)_ | No | URL used by the producer to push snapshot metadata (use `https://nano-snapshot-hub.fly.dev` unless Cloudflare permits `/api/push`; public dashboard: `https://nano-snapshots.openrai.org`) |
 | `STATIC_SITE_DIR` | _(empty)_ | No | Directory the producer writes the status page into as static files after each publication and on the hourly status timer |
 | `STATIC_SITE_PUBLISH_COMMAND` | _(empty)_ | No | Shell command run inside `STATIC_SITE_DIR` after each export, for example an upload to a static host |
+| `ARCHIVE_UPLOAD_COMMAND` | _(empty)_ | No | Shell command run with the new archive's path and file name as arguments, to upload it to an HTTPS host. A failed upload fails the run, and the previous snapshot stays published |
+| `ARCHIVE_URL_BASE` | _(empty)_ | With `ARCHIVE_UPLOAD_COMMAND` | Address the uploaded archives are served under. `ARCHIVE_URL_BASE/<file name>` is listed in the torrent as a web seed and recorded as `download_url` in `snapshot-meta.json` |
 | `PUBLISHER_STATE_FILE` | `publisher_state.json` in the checkout | No | Where the seeder records the verified DHT publication and the pipeline and status push read it. Set it when the checkout is read-only or the seeder runs as another user |
 | `SEEDER_STATE_DIR` | `OUTPUT_DIR` | No | Where the seeder writes `seeder-stats.json`, its DHT routing state and resume data. Set it to give the seeder's user read-only access to `OUTPUT_DIR` |
 | `PRODUCER_SYSTEMD_SCOPE` | `user` | No | `user` or `system`: which systemd manager holds `nano-seed.service` and `nano-status-push.service` when the pipeline and the watchdog reload or start them |
@@ -150,6 +152,7 @@ python -m producer.cli validation-fixture publish [flags]
 | `--original-filename` | Original snapshot filename stored in torrent metadata |
 | `--state-file` | Path to publisher state file (default: `publisher_state.json`) |
 | `--dry-run` | Create torrent metadata but don't publish to DHT |
+| `--web-seed` | HTTPS address of the same archive, listed in the `.torrent` for clients to use beside the swarm |
 | `--no-announce` | Create the torrent and the signed DHT record; leave announcing to the seeder |
 | `--sequence` | Sign this DHT sequence instead of the one after the existing record (recovery) |
 | `--salt` | DHT salt (overrides `DHT_SALT`) |

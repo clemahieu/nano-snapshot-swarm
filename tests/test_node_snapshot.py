@@ -115,7 +115,7 @@ def test_ledger_measurements_are_recorded_against_the_archive_name(node) -> None
 def test_pipeline_metadata_takes_ledger_measurements_only_for_the_matching_archive() -> None:
     script = Path("scripts/daily-snapshot.sh").read_text()
 
-    assert '"${WORK_DIR}/source-meta.json" <<\'PY\'' in script
+    assert '"${WORK_DIR}/source-meta.json" "$ARCHIVE_URL" <<\'PY\'' in script
     assert 'if source_meta.get("original_filename") == sys.argv[2]:' in script
     assert 'metadata["ledger"] = source_meta["ledger"]' in script
 

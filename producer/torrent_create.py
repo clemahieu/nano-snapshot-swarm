@@ -22,6 +22,7 @@ def create_torrent(
     output_path: str | None = None,
     comment: str | None = None,
     snapshot_meta: str | None = None,
+    web_seed: str | None = None,
 ) -> tuple[str, TorrentHashes]:
     """Create a hybrid v1+v2 torrent for a single file.
 
@@ -35,6 +36,9 @@ def create_torrent(
             since changes affect the info hash.
         comment: Stored in the outer torrent dict. NOT available via magnet
             links — only when loading from a .torrent file.
+        web_seed: HTTPS address of the same file (BEP 19). Stored in the outer
+            torrent dict, so it does not change the info hash and is not
+            available via magnet links.
     """
     import libtorrent as lt
 
@@ -51,6 +55,9 @@ def create_torrent(
 
     if comment:
         ct.set_comment(comment)
+
+    if web_seed:
+        ct.add_url_seed(web_seed)
 
     lt.set_piece_hashes(ct, os.path.dirname(filepath) or ".")
 

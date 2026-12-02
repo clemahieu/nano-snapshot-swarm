@@ -486,6 +486,24 @@ SHA256=$(sha256sum "$TARGET_FILE" | cut -d' ' -f1)
 FILE_SIZE=$(stat -c%s "$TARGET_FILE")
 log "SHA-256: ${SHA256}"
 
+# Give the operator's command the archive to put on an HTTPS host. Nothing is
+# published until the upload has succeeded, so the swarm, the status page and
+# the HTTPS address always describe the same snapshot.
+ARCHIVE_URL=""
+if [ -n "${ARCHIVE_UPLOAD_COMMAND:-}" ]; then
+    if [ -z "${ARCHIVE_URL_BASE:-}" ]; then
+        log "ERROR: ARCHIVE_UPLOAD_COMMAND needs ARCHIVE_URL_BASE, the address the upload is served from"
+        exit 1
+    fi
+    log "Uploading ${FILENAME} with ARCHIVE_UPLOAD_COMMAND"
+    if ! bash -c "$ARCHIVE_UPLOAD_COMMAND"' "$@"' archive-upload "$TARGET_FILE" "$FILENAME"; then
+        log "ERROR: Archive upload failed — the previous snapshot stays published"
+        exit 1
+    fi
+    ARCHIVE_URL="${ARCHIVE_URL_BASE%/}/${FILENAME}"
+    log "Archive available at ${ARCHIVE_URL}"
+fi
+
 # Symlink the timestamped file to the stable torrent name.
 # The original stays in tmp/ so future runs can detect it by filename.
 # The torrent and seeder use the stable symlink path.
@@ -493,7 +511,7 @@ log "Symlinking ${FILENAME} → ${STABLE_NAME}"
 ln -sf "$TARGET_FILE" "$STABLE_FILE"
 
 # Write provenance metadata (written BEFORE publish; updated with torrent hash after).
-python3 - "$META_FILE" "$FILENAME" "$SHA256" "$FILE_SIZE" "$TORRENT_FORMAT_VERSION" "${WORK_DIR}/source-meta.json" <<'PY'
+python3 - "$META_FILE" "$FILENAME" "$SHA256" "$FILE_SIZE" "$TORRENT_FORMAT_VERSION" "${WORK_DIR}/source-meta.json" "$ARCHIVE_URL" <<'PY'
 import datetime
 import json
 import sys
@@ -512,6 +530,8 @@ metadata = {
 }
 if source_meta.get("original_filename") == sys.argv[2]:
     metadata["ledger"] = source_meta["ledger"]
+if sys.argv[7]:
+    metadata["download_url"] = sys.argv[7]
 with open(sys.argv[1], "w") as metadata_file:
     json.dump(metadata, metadata_file, indent=2)
 PY
@@ -526,10 +546,16 @@ if [ -z "${DHT_PRIVATE_KEY:-}" ] && [ -f "$HOME/.env" ]; then
     source "$HOME/.env"
 fi
 
+WEB_SEED_ARGS=()
+if [ -n "$ARCHIVE_URL" ]; then
+    WEB_SEED_ARGS=(--web-seed "$ARCHIVE_URL")
+fi
+
 PUBLISH_OUTPUT=$(python -m producer.cli publish \
     --private-key "$DHT_PRIVATE_KEY" \
     --snapshot-file "$STABLE_FILE" \
     --original-filename "$FILENAME" \
+    "${WEB_SEED_ARGS[@]}" \
     --no-announce)
 
 echo "$PUBLISH_OUTPUT"

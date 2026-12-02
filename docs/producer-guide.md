@@ -339,6 +339,26 @@ routes such as `/api/status`. The export needs the `dev` dependency extra
 
 `STATUS_API_URL` and `STATIC_SITE_DIR` are independent; set either or both.
 
+### HTTPS copy of the archive
+
+A torrent client is the wrong tool for someone who wants one command in a
+provisioning script. To also offer the archive over HTTPS, give the pipeline a
+command that uploads it and the address it is then served under:
+
+```bash
+ARCHIVE_UPLOAD_COMMAND=/usr/local/lib/nano-swarm/upload-archive.sh
+ARCHIVE_URL_BASE=https://download.example.org
+```
+
+The command is run for each new archive, before the torrent is created, with
+the archive's path and its file name (`Nano_64_YYYY_MM_DD_HH.7z`) as arguments.
+It must leave the file at `ARCHIVE_URL_BASE/<file name>`; pruning older
+uploads is the command's own business. Once it succeeds, the address is listed
+in the `.torrent` as a web seed, so clients fetch from it beside the swarm,
+and recorded as `download_url` in `snapshot-meta.json`. If the upload fails the
+run fails and nothing is published: the swarm, the status page and the HTTPS
+address stay on the previous snapshot until a later run succeeds.
+
 ### Operating the page under your own name
 
 The page describes the OpenRai deployment unless told otherwise. These settings

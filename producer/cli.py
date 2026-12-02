@@ -80,6 +80,7 @@ def cmd_publish(args: argparse.Namespace) -> None:
         output_path=snapshot_file + ".torrent",
         comment=comment,
         snapshot_meta=snapshot_meta_json,
+        web_seed=args.web_seed,
     )
     print(f"Torrent created: {torrent_path}")
     print(f"info_hash_v1={hashes.v1}")
@@ -130,6 +131,7 @@ def cmd_validation_fixture_publish(args: argparse.Namespace) -> None:
         state_file=args.state_file,
         dry_run=args.dry_run,
         no_announce=False,
+        web_seed=None,
         sequence=None,
         salt=args.salt,
         require_canonical_name=False,
@@ -178,6 +180,12 @@ def main() -> None:
     )
     pub_parser.add_argument(
         "--dry-run", action="store_true", help="Don't write the record or publish to DHT"
+    )
+    pub_parser.add_argument(
+        "--web-seed",
+        default=None,
+        help="HTTPS address the same archive can be fetched from; torrent clients use it "
+        "beside the swarm",
     )
     pub_parser.add_argument(
         "--no-announce",

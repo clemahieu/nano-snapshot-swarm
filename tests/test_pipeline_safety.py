@@ -30,6 +30,20 @@ def test_daily_pipeline_reloads_active_seeder_or_starts_an_inactive_one() -> Non
     assert "from producer.publish import publish_to_dht" not in script
 
 
+def test_daily_pipeline_publishes_nothing_until_the_https_upload_succeeded() -> None:
+    script = Path("scripts/daily-snapshot.sh").read_text()
+
+    upload = script.index('if ! bash -c "$ARCHIVE_UPLOAD_COMMAND"')
+    failure = script.index("ERROR: Archive upload failed")
+    repoint = script.index('ln -sf "$TARGET_FILE" "$STABLE_FILE"')
+    torrent = script.index("python -m producer.cli publish")
+
+    assert upload < failure < repoint < torrent
+    assert script[failure:repoint].lstrip().splitlines()[1].strip() == "exit 1"
+    assert 'WEB_SEED_ARGS=(--web-seed "$ARCHIVE_URL")' in script
+    assert 'archive-upload "$TARGET_FILE" "$FILENAME"' in script
+
+
 def test_daily_pipeline_leaves_an_unchanged_snapshot_to_existing_timers() -> None:
     script = Path("scripts/daily-snapshot.sh").read_text()
 
