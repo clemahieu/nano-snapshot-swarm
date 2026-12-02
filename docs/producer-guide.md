@@ -313,6 +313,29 @@ configured threshold; once `seeder_ready=true`, it triggers the status push.
 
 ---
 
+## Static Status Page
+
+A producer can publish the status page without running the Status API. Set a
+directory, and optionally the command that uploads it:
+
+```
+STATIC_SITE_DIR=/home/openrai/nano-snapshot-site
+STATIC_SITE_PUBLISH_COMMAND='npx wrangler@4 pages deploy . --project-name=my-snapshots'
+```
+
+After each publication, and hourly from `nano-status-push.timer`, the producer
+writes the page, `/api/status`, `/api/latest.magnet`, the `.torrent` and the
+signing public key into that directory at the paths the Status API serves them
+from, then runs the command inside it. Any host that serves files from the
+site root works. A `_headers` file records each route's content type, which
+Cloudflare and Netlify apply; without it a host has no type for extensionless
+routes such as `/api/status`. The export needs the `dev` dependency extra
+(`uv sync --extra dev`), which carries the Status API's libraries.
+
+`STATUS_API_URL` and `STATIC_SITE_DIR` are independent; set either or both.
+
+---
+
 ## Status API Deployment
 
 The **Status API** is a lightweight Fly.io service that makes your snapshot stream discoverable without requiring users to run the Mirror client. It receives signed pushes from the Producer and serves JSON metadata, `.torrent` files, and an SSR dashboard.

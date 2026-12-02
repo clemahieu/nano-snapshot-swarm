@@ -557,9 +557,9 @@ fi
 # writes publisher_state.json only after authoritative verification.
 wait_for_authoritative_seeder "$TORRENT_HASH"
 
-# --- Step 7: Push status to API ---
-if [ -n "${STATUS_API_URL:-}" ]; then
-    log "Pushing status to ${STATUS_API_URL}"
+# --- Step 7: Publish status to the Status API and/or a static site ---
+if [ -n "${STATUS_API_URL:-}" ] || [ -n "${STATIC_SITE_DIR:-}" ]; then
+    log "Publishing status (api=${STATUS_API_URL:-none} static=${STATIC_SITE_DIR:-none})"
     "${REPO_DIR}/scripts/push-snapshot-status.sh" || log "WARNING: Status push failed (non-fatal)"
 fi
 
