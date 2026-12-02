@@ -14,6 +14,10 @@ from pathlib import Path
 from nacl.signing import SigningKey
 
 
+class PublicationStateError(Exception):
+    pass
+
+
 def _parse_private_key(hex_key: str) -> bytes:
     key_bytes = bytes.fromhex(hex_key)
     if len(key_bytes) == 64:
@@ -66,8 +70,7 @@ def get_archive_listing(snapshot_path: str) -> str | None:
         return None
 
 
-def push_status(
-    status_api_url: str,
+def build_push_payload(
     private_key_hex: str,
     sequence: int,
     info_hash: str,
@@ -78,6 +81,7 @@ def push_status(
     info_hash_v1: str | None = None,
     ledger: dict | None = None,
 ) -> dict:
+    """Return the signed status envelope the Status API accepts at /api/push."""
     torrent_bytes = Path(torrent_file).read_bytes()
     torrent_b64 = base64.b64encode(torrent_bytes).decode("ascii")
 
@@ -93,7 +97,6 @@ def push_status(
     }
     if info_hash_v1:
         payload["info_hash_v1"] = info_hash_v1
-
     if ledger:
         payload["ledger"] = ledger
 
@@ -101,7 +104,11 @@ def push_status(
     if listing:
         payload["archive_listing"] = listing
     payload["signature"] = sign_push(private_key_hex, payload)
+    return payload
 
+
+def push_status(status_api_url: str, **payload_fields) -> dict:
+    payload = build_push_payload(**payload_fields)
     req = urllib.request.Request(
         f"{status_api_url.rstrip('/')}/api/push",
         data=json.dumps(payload).encode("utf-8"),
@@ -110,6 +117,36 @@ def push_status(
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.loads(resp.read().decode("utf-8"))
+
+
+def load_published_snapshot(state_file: str, meta_file: str) -> dict:
+    """Read the sequence, hashes and ledger summary of the verified publication.
+
+    The sequence is the verified DHT mutable-item sequence. Mirrors make their
+    update decisions from that exact signed value, so a separate local
+    publication counter must never be shown to operators.
+    """
+    state_path = Path(state_file)
+    if not state_path.exists():
+        raise PublicationStateError(f"State file not found: {state_file}")
+    state = json.loads(state_path.read_text())
+    sequence = state.get("last_dht_seq")
+    info_hash = state.get("last_info_hash", "")
+    if not info_hash:
+        raise PublicationStateError("No info hash in state file")
+    if not isinstance(sequence, int) or sequence < 0:
+        raise PublicationStateError("No verified DHT mutable-item sequence in state file")
+
+    metadata = {}
+    meta_path = Path(meta_file)
+    if meta_path.exists():
+        metadata = json.loads(meta_path.read_text())
+    return {
+        "sequence": sequence,
+        "info_hash": info_hash,
+        "info_hash_v1": metadata.get("torrent_info_hash_v1") or None,
+        "ledger": metadata.get("ledger"),
+    }
 
 
 def main() -> int:
@@ -129,48 +166,21 @@ def main() -> int:
         print("ERROR: DHT_PRIVATE_KEY not set (env or --private-key)", file=sys.stderr)
         return 1
 
-    # The status API's sequence is the verified DHT mutable-item sequence.
-    # Mirrors make their update decisions from that exact signed value, so a
-    # separate local publication counter must never be shown to operators.
-    state_path = Path(args.state_file)
-    if state_path.exists():
-        state = json.loads(state_path.read_text())
-        sequence = state.get("last_dht_seq")
-        info_hash = state.get("last_info_hash", "")
-    else:
-        print(f"ERROR: State file not found: {args.state_file}", file=sys.stderr)
+    try:
+        published = load_published_snapshot(args.state_file, args.meta_file)
+    except PublicationStateError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
         return 1
-
-    if not info_hash:
-        print("ERROR: No info hash in state file", file=sys.stderr)
-        return 1
-    if not isinstance(sequence, int) or sequence < 0:
-        print(
-            "ERROR: No verified DHT mutable-item sequence in state file",
-            file=sys.stderr,
-        )
-        return 1
-
-    info_hash_v1 = None
-    ledger = None
-    meta_path = Path(args.meta_file)
-    if meta_path.exists():
-        metadata = json.loads(meta_path.read_text())
-        info_hash_v1 = metadata.get("torrent_info_hash_v1") or None
-        ledger = metadata.get("ledger")
 
     try:
         result = push_status(
             status_api_url=args.status_api_url,
             private_key_hex=private_key,
-            sequence=sequence,
-            info_hash=info_hash,
             torrent_name=args.torrent_name,
             piece_size=args.piece_size,
             snapshot_file=args.snapshot_file,
             torrent_file=args.torrent_file,
-            info_hash_v1=info_hash_v1,
-            ledger=ledger,
+            **published,
         )
         print(json.dumps(result, indent=2))
         return 0
