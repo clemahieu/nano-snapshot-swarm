@@ -165,6 +165,24 @@ def test_main_rejects_unverified_dht_sequence(
     assert "No verified DHT mutable-item sequence" in capsys.readouterr().err
 
 
+def test_status_is_not_built_while_the_snapshot_on_disk_is_unverified(tmp_path: Path) -> None:
+    state_path = tmp_path / "publisher_state.json"
+    state_path.write_text(json.dumps({"last_dht_seq": 7, "last_info_hash": "ab" * 32}))
+    meta_path = tmp_path / "snapshot-meta.json"
+
+    # A new torrent the seeder has not verified, then a new archive whose
+    # torrent has not been created yet.
+    for metadata in ({"torrent_info_hash": "cd" * 32}, {"original_filename": "new.ldb.zst"}):
+        meta_path.write_text(json.dumps(metadata))
+        with pytest.raises(push_status_module.PublicationStateError, match="has not verified"):
+            push_status_module.load_published_snapshot(str(state_path), str(meta_path))
+
+    meta_path.write_text(json.dumps({"torrent_info_hash": "ab" * 32}))
+    assert push_status_module.load_published_snapshot(str(state_path), str(meta_path))[
+        "sequence"
+    ] == 7
+
+
 def test_main_pushes_ledger_measurements_and_https_address_from_snapshot_metadata(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -177,7 +195,13 @@ def test_main_pushes_ledger_measurements_and_https_address_from_snapshot_metadat
     }
     meta_path = tmp_path / "snapshot-meta.json"
     meta_path.write_text(
-        json.dumps({"ledger": ledger, "download_url": "https://download.example/a.7z"})
+        json.dumps(
+            {
+                "torrent_info_hash": "ab" * 32,
+                "ledger": ledger,
+                "download_url": "https://download.example/a.7z",
+            }
+        )
     )
     captured: dict[str, object] = {}
 

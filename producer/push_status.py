@@ -148,6 +148,18 @@ def load_published_snapshot(state_file: str, meta_file: str) -> dict:
     meta_path = Path(meta_file)
     if meta_path.exists():
         metadata = json.loads(meta_path.read_text())
+        # The pipeline replaces the archive and this metadata, creates the
+        # torrent and records its hash here, and only then has the seeder
+        # verify it. Until that has happened the files describe a snapshot the
+        # state file does not, and a status built from both would pair one
+        # snapshot's hash with the other's size and download address.
+        on_disk = metadata.get("torrent_info_hash")
+        if on_disk != info_hash:
+            raise PublicationStateError(
+                "The seeder has not verified the snapshot on disk "
+                f"({on_disk[:16] if on_disk else 'no torrent yet'}); "
+                f"the published status stays on {info_hash[:16]}..."
+            )
     return {
         "sequence": sequence,
         "info_hash": info_hash,
