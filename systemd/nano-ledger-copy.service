@@ -1,0 +1,37 @@
+# System unit (not a user unit): it runs as the node's user, which is not the
+# user the snapshot pipeline and seeder run as. Install to /etc/systemd/system
+# after setting User, the repository path, and the two directories below.
+[Unit]
+Description=Copy the live Nano ledger into the snapshot handoff directory
+
+[Service]
+Type=oneshot
+User=nanocurrency
+Environment=NANO_DATA_PATH=/var/nanocurrency/Nano
+Environment=NANO_LEDGER_HANDOFF_DIR=/var/nanocurrency/snapshot-handoff
+WorkingDirectory=/opt/nano-snapshot-swarm
+ExecStart=/usr/bin/python3 -m producer.node_snapshot copy
+SyslogIdentifier=nano-ledger-copy
+# Copying a full ledger takes minutes to hours depending on the disk.
+TimeoutStartSec=43200
+Nice=10
+
+# The copy reads one local file and writes another. It gets no network and
+# no write access beyond the two directories it works in.
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# One path covering both directories: each entry here is a separate mount,
+# and the finished copy is renamed from the data directory into the handoff
+# directory.
+ReadWritePaths=/var/nanocurrency

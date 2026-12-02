@@ -90,7 +90,6 @@ On the server, credentials are stored in `/home/openrai/.env` (mode 600, owned b
 ```
 DHT_PRIVATE_KEY=<your_64_char_hex_private_key>
 # The seeder logs the derived PRODUCER_SIGNING_PUBKEY at startup. Copy that 64-character value into mirrors or a Status API for this producer; do not set it here.
-NANO_LEDGER_PATH=/var/nano/data/data.ldb
 OUTPUT_DIR=/opt/nano-snapshots
 ```
 
@@ -115,6 +114,61 @@ fi
 
 ./scripts/daily-snapshot.sh
 ```
+
+### Building the archive from a local node
+
+By default the pipeline re-publishes the archive named by
+`UPSTREAM_SNAPSHOT_INDEX_URL`. A producer that runs its own `nano_node` can
+build the archive from that node's ledger instead. The node keeps running.
+
+The work is split between two users so that neither network-facing process
+can reach the other's files:
+
+| Step | Runs as | Unit |
+|---|---|---|
+| Copy the live ledger into a handoff directory | the node's user, with no network | `nano-ledger-copy.service` (system unit) |
+| Clean, validate, compress and publish the copy | the pipeline's user | `nano-snapshot.service` (user unit) |
+
+`nano_node --snapshot` writes a compacted copy of the live ledger; the copy
+unit moves it into the handoff directory. On its next run the pipeline claims
+it there, clears the unchecked, peer and online-weight tables, reads its block
+counts, and compresses it to
+`Nano_64_<year>_<month>_<day>_<hour>.7z`. Publication then proceeds exactly as
+for a downloaded archive. With no copy waiting, the pipeline exits without
+doing anything, so the snapshot cadence is the copy timer's.
+
+Set up the handoff directory with a group shared by the two users and no one
+else, beside the node's data directory so that one writable path in the copy
+unit covers both:
+
+```bash
+sudo groupadd nano-ledger-handoff
+sudo usermod -aG nano-ledger-handoff nanocurrency
+sudo usermod -aG nano-ledger-handoff openrai
+sudo install -d -o nanocurrency -g nano-ledger-handoff -m 2770 /var/nanocurrency/snapshot-handoff
+```
+
+Edit the user, repository path and directories in
+`systemd/nano-ledger-copy.service`, then install it and its timer as system
+units:
+
+```bash
+sudo cp systemd/nano-ledger-copy.service systemd/nano-ledger-copy.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now nano-ledger-copy.timer
+```
+
+In the pipeline user's `~/.env`:
+
+```
+SNAPSHOT_SOURCE=nano-node
+NANO_LEDGER_HANDOFF_DIR=/var/nanocurrency/snapshot-handoff
+```
+
+The copy needs free space for one more ledger; the archive step needs free
+space for the copy's size again plus `SNAPSHOT_DISK_SAFETY_BYTES`. `nano_node`
+and `7z` must be on the pipeline user's `PATH`; set `NANO_NODE_BIN` to use
+another binary.
 
 ### Placeholder producer test mode
 

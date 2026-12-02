@@ -13,6 +13,8 @@ SNAPSHOT_UNKNOWN_SIZE_RESERVE_BYTES="${SNAPSHOT_UNKNOWN_SIZE_RESERVE_BYTES:-7516
 if ! USE_PLACEHOLDER_SNAPSHOT="$(parse_boolean_env USE_PLACEHOLDER_SNAPSHOT false)"; then
     exit 1
 fi
+SNAPSHOT_SOURCE="${SNAPSHOT_SOURCE:-upstream}"
+NANO_LEDGER_HANDOFF_DIR="${NANO_LEDGER_HANDOFF_DIR:-}"
 AGENT="nano-snapshot-swarm/1.0"
 
 log() {
@@ -24,6 +26,14 @@ mkdir -p "$WORK_DIR"
 
 if ! [[ "$SNAPSHOT_RETENTION_COUNT" =~ ^[0-9]+$ ]]; then
     log "ERROR: SNAPSHOT_RETENTION_COUNT must be a non-negative integer"
+    exit 1
+fi
+if [[ "$SNAPSHOT_SOURCE" != upstream && "$SNAPSHOT_SOURCE" != nano-node ]]; then
+    log "ERROR: SNAPSHOT_SOURCE must be upstream or nano-node; got ${SNAPSHOT_SOURCE@Q}"
+    exit 1
+fi
+if [[ "$SNAPSHOT_SOURCE" == nano-node ]] && [ ! -d "$NANO_LEDGER_HANDOFF_DIR" ]; then
+    log "ERROR: SNAPSHOT_SOURCE=nano-node requires NANO_LEDGER_HANDOFF_DIR to name the directory nano-ledger-copy.service fills"
     exit 1
 fi
 if ! [[ "$ARIA2_RPC_PORT" =~ ^[0-9]+$ ]] || \
@@ -103,6 +113,24 @@ if [[ "$USE_PLACEHOLDER_SNAPSHOT" == true ]]; then
     FILENAME=$(basename "$PLACEHOLDER_FILE")
     TARGET_FILE="$PLACEHOLDER_FILE"
     log "Created placeholder: ${FILENAME}"
+elif [[ "$SNAPSHOT_SOURCE" == nano-node ]]; then
+    LEDGER_COPY="${NANO_LEDGER_HANDOFF_DIR}/data.ldb"
+    if [ ! -f "$LEDGER_COPY" ]; then
+        log "No new ledger copy in ${NANO_LEDGER_HANDOFF_DIR} — nothing to publish"
+        log "=== Daily snapshot pipeline complete (no new ledger copy) ==="
+        exit 0
+    fi
+    log "SNAPSHOT_SOURCE=nano-node — building the archive from ${LEDGER_COPY}"
+    # The copy already occupies its space; the archive cannot exceed its size.
+    "$REPO_DIR/scripts/check-snapshot-disk-budget.sh" \
+        --output-dir "$OUTPUT_DIR" \
+        --incoming-bytes "$(stat -c%s "$LEDGER_COPY")" \
+        --partial-bytes 0 \
+        --retention-count "$SNAPSHOT_RETENTION_COUNT"
+    TARGET_FILE=$(cd "$REPO_DIR" && python3 -m producer.node_snapshot \
+        --handoff-dir "$NANO_LEDGER_HANDOFF_DIR" archive --work-dir "$WORK_DIR")
+    FILENAME=$(basename "$TARGET_FILE")
+    log "Created ${FILENAME}"
 else
     log "Resolving latest snapshot URL"
 

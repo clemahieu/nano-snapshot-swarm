@@ -29,7 +29,6 @@ Thumbs.db
 *.ldb.zst
 *.torrent
 data.ldb
-nano-daily.ldb.zst
 publisher_state.json
 mirror_state.json
 /data/

@@ -110,6 +110,10 @@ docker run --rm \
 | `SNAPSHOT_RETENTION_COUNT` | `0` | No | Non-negative count of prior archive-plus-torrent pairs to retain and seed; `0` retains only the current snapshot |
 | `SNAPSHOT_DISK_SAFETY_BYTES` | `5368709120` | No | Free-space reserve required in addition to the remaining upstream download before the pipeline starts aria2c |
 | `SNAPSHOT_UNKNOWN_SIZE_RESERVE_BYTES` | `75161927680` | No | Conservative incoming-size reservation when upstream does not provide `Content-Length` |
+| `SNAPSHOT_SOURCE` | `upstream` | No | `upstream` downloads the archive named by `UPSTREAM_SNAPSHOT_INDEX_URL`; `nano-node` builds it from the ledger copy that `nano-ledger-copy.service` leaves in `NANO_LEDGER_HANDOFF_DIR` |
+| `NANO_LEDGER_HANDOFF_DIR` | — | With `SNAPSHOT_SOURCE=nano-node` | Directory where the node's user leaves the ledger copy and the pipeline claims it; shares a filesystem with the node's data directory and `OUTPUT_DIR` |
+| `NANO_NODE_BIN` | `nano_node` | No | Node binary used to clean and validate the copy |
+| `NANO_SNAPSHOT_THREADS` | CPU count | No | Threads for compression |
 | `USE_PLACEHOLDER_SNAPSHOT` | `false` | No | Strict boolean; unset/empty uses `false`, `true` replaces the upstream download with a fresh timestamped 128 MiB test payload while retaining the normal publication path |
 | `STATUS_API_URL` | _(empty)_ | No | URL used by the producer to push snapshot metadata (use `https://nano-snapshot-hub.fly.dev` unless Cloudflare permits `/api/push`; public dashboard: `https://nano-snapshots.openrai.org`) |
 | `METRICS_ENABLED` | `true` | No | Strict boolean; unset/empty uses the default, `false` disables the local Prometheus endpoint |

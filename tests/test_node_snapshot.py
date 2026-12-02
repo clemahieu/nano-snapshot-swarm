@@ -1,0 +1,230 @@
+from __future__ import annotations
+
+import datetime
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from producer.node_snapshot import SnapshotError, copy_live_ledger, create_snapshot
+
+NOW = datetime.datetime(2026, 12, 2, 15, 4, tzinfo=datetime.timezone.utc)
+
+# Stands in for nano_node: records each invocation and behaves like the real
+# CLI for the flags the snapshot source uses.
+STUB_NODE = r"""#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >> "$STUB_CALLS"
+data_path=""
+for arg in "$@"; do
+    case "$arg" in --data_path=*) data_path="${arg#--data_path=}" ;; esac
+done
+case "$1" in
+    --snapshot)
+        if [ "${STUB_SNAPSHOT_FAILS:-}" = 1 ]; then
+            echo "Snapshot failed (copying returned false)" >&2
+            exit 0
+        fi
+        cp "$data_path/data.ldb" "$data_path/snapshot.ldb"
+        echo "Snapshot completed, This can be found at $data_path/snapshot.ldb"
+        ;;
+    --unchecked_clear|--peer_clear|--online_weight_clear)
+        # The real CLI silently acts on one clear flag per invocation.
+        [ "$#" -eq 2 ] && test -f "$data_path/data.ldb"
+        ;;
+    --debug_block_count) echo "Block count: 1234" ;;
+    --debug_cemented_block_count) echo "Total cemented block count: 1200" ;;
+    *) exit 64 ;;
+esac
+"""
+
+
+@pytest.fixture
+def node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    node_bin = tmp_path / "nano_node"
+    node_bin.write_text(STUB_NODE)
+    node_bin.chmod(0o755)
+    data_path = tmp_path / "Nano"
+    data_path.mkdir()
+    (data_path / "data.ldb").write_bytes(os.urandom(4096))
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    handoff_dir = tmp_path / "handoff"
+    handoff_dir.mkdir()
+    calls = tmp_path / "calls"
+    monkeypatch.setenv("STUB_CALLS", str(calls))
+    return {
+        "bin": node_bin,
+        "data": data_path,
+        "work": work_dir,
+        "handoff": handoff_dir,
+        "calls": calls,
+    }
+
+
+def copy(node: dict[str, Path]) -> Path | None:
+    return copy_live_ledger(str(node["bin"]), node["data"], node["handoff"])
+
+
+def snapshot(node: dict[str, Path]) -> Path:
+    """Run both halves the way the two units do, one after the other."""
+    copy(node)
+    return create_snapshot(
+        node_bin=str(node["bin"]),
+        handoff_dir=node["handoff"],
+        work_dir=node["work"],
+        threads=2,
+        now=NOW,
+    )
+
+
+def test_archive_holds_the_ledger_copy_under_the_node_filename(node, tmp_path) -> None:
+    live = (node["data"] / "data.ldb").read_bytes()
+
+    archive = snapshot(node)
+
+    assert archive == node["work"] / "Nano_64_2026_12_02_15.7z"
+    extracted = tmp_path / "extracted"
+    subprocess.run(["7z", "x", f"-o{extracted}", str(archive)], check=True, capture_output=True)
+    assert [path.name for path in extracted.iterdir()] == ["data.ldb"]
+    assert (extracted / "data.ldb").read_bytes() == live
+
+
+def test_only_the_archive_is_left_behind(node) -> None:
+    snapshot(node)
+
+    assert [path.name for path in node["work"].iterdir()] == ["Nano_64_2026_12_02_15.7z"]
+    assert [path.name for path in node["data"].iterdir()] == ["data.ldb"]
+    assert list(node["handoff"].iterdir()) == []
+
+
+def test_live_data_directory_is_only_ever_opened_by_the_plain_snapshot_copy(node) -> None:
+    snapshot(node)
+
+    live_arg = f"--data_path={node['data']}"
+    live_calls = [
+        call for call in node["calls"].read_text().splitlines() if live_arg in call.split()
+    ]
+    assert live_calls == [f"--snapshot {live_arg}"]
+
+
+def test_each_node_local_table_is_cleared_on_the_copy_by_its_own_invocation(node) -> None:
+    snapshot(node)
+
+    copy_arg = f"--data_path={node['handoff'] / 'ledger'}"
+    calls = node["calls"].read_text().splitlines()
+    for flag in ("--unchecked_clear", "--peer_clear", "--online_weight_clear"):
+        assert f"{flag} {copy_arg}" in calls
+
+
+def test_failed_node_copy_reported_with_exit_status_zero_is_an_error(node, monkeypatch) -> None:
+    monkeypatch.setenv("STUB_SNAPSHOT_FAILS", "1")
+
+    with pytest.raises(SnapshotError, match="did not complete"):
+        copy(node)
+
+    assert list(node["handoff"].iterdir()) == []
+
+
+def test_handed_over_copy_is_writable_by_the_handoff_directory_group(node) -> None:
+    handoff = copy(node)
+
+    assert handoff == node["handoff"] / "data.ldb"
+    assert handoff.stat().st_mode & 0o777 == 0o660
+    assert handoff.stat().st_gid == node["handoff"].stat().st_gid
+
+
+def test_unclaimed_copy_is_not_replaced(node) -> None:
+    first = copy(node)
+    first_inode = first.stat().st_ino
+
+    assert copy(node) is None
+
+    assert first.stat().st_ino == first_inode
+    assert node["calls"].read_text().count("--snapshot") == 1
+
+
+def test_archiving_never_names_the_live_data_directory(node) -> None:
+    copy(node)
+    node["calls"].write_text("")
+
+    create_snapshot(
+        node_bin=str(node["bin"]),
+        handoff_dir=node["handoff"],
+        work_dir=node["work"],
+        threads=2,
+        now=NOW,
+    )
+
+    assert str(node["data"]) not in node["calls"].read_text()
+
+
+def test_daily_pipeline_builds_from_the_local_node_when_selected() -> None:
+    script = Path("scripts/daily-snapshot.sh").read_text()
+
+    source_start = script.index('elif [[ "$SNAPSHOT_SOURCE" == nano-node ]]; then')
+    source = script[source_start : script.index("\nelse\n", source_start)]
+
+    assert 'SNAPSHOT_SOURCE="${SNAPSHOT_SOURCE:-upstream}"' in script
+    assert "check-snapshot-disk-budget.sh" in source
+    assert "python3 -m producer.node_snapshot" in source
+    assert "NANO_DATA_PATH" not in script
+    assert "curl" not in source
+
+
+def test_daily_pipeline_does_nothing_until_a_ledger_copy_is_handed_over() -> None:
+    script = Path("scripts/daily-snapshot.sh").read_text()
+
+    waiting_start = script.index('if [ ! -f "$LEDGER_COPY" ]; then')
+    waiting = script[waiting_start : script.index("\n    fi\n", waiting_start)]
+
+    assert "exit 0" in waiting
+    assert "systemctl" not in waiting
+
+
+def test_ledger_copy_unit_has_no_network_and_is_not_the_pipeline_user_unit() -> None:
+    unit = Path("systemd/nano-ledger-copy.service").read_text()
+
+    assert "PrivateNetwork=yes" in unit
+    assert "IPAddressDeny=any" in unit
+    assert "NoNewPrivileges=yes" in unit
+    assert "ExecStart=/usr/bin/python3 -m producer.node_snapshot copy" in unit
+    assert "%h" not in unit
+
+
+def test_ledger_copy_unit_can_rename_the_copy_into_the_handoff_directory() -> None:
+    unit = Path("systemd/nano-ledger-copy.service").read_text()
+    settings = dict(
+        line.removeprefix("Environment=").split("=", 1)
+        for line in unit.splitlines()
+        if line.startswith(("Environment=NANO_", "ReadWritePaths="))
+    )
+
+    # A rename fails between two writable paths, so one has to hold both ends.
+    (writable,) = settings["ReadWritePaths"].split()
+    assert Path(settings["NANO_DATA_PATH"]).is_relative_to(writable)
+    assert Path(settings["NANO_LEDGER_HANDOFF_DIR"]).is_relative_to(writable)
+
+
+def test_claimed_copy_never_leaves_the_handoff_directory(node, monkeypatch) -> None:
+    renames: list[tuple[Path, Path]] = []
+    real_replace = os.replace
+
+    def recording_replace(source, destination):
+        renames.append((Path(source), Path(destination)))
+        real_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", recording_replace)
+
+    snapshot(node)
+
+    # The pipeline's unit sees the handoff and work directories as separate
+    # mounts; a rename has to stay inside one of them.
+    assert renames
+    for source, destination in renames:
+        roots = [
+            next(root for root in ("data", "handoff", "work") if path.is_relative_to(node[root]))
+            for path in (source, destination)
+        ]
+        assert roots[0] == roots[1] or set(roots) == {"data", "handoff"}

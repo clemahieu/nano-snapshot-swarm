@@ -1,0 +1,10 @@
+[Unit]
+Description=Copy the live Nano ledger for the snapshot pipeline daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
