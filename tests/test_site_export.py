@@ -25,7 +25,7 @@ NAMED_TORRENT = f"api/torrents/{INFO_HASH}/nano-ledger-snapshot.7z.torrent"
 
 
 @pytest.fixture
-def exported(tmp_path, monkeypatch) -> Path:
+def exported(tmp_path, monkeypatch, request) -> Path:
     data_dir = tmp_path / "status-api-data"
     monkeypatch.setattr(status_api, "DATA_DIR", data_dir)
     monkeypatch.setattr(status_api, "STATUS_FILE", data_dir / "status.json")
@@ -49,8 +49,11 @@ def exported(tmp_path, monkeypatch) -> Path:
             "size_bytes": 130354188288,
         },
     }
+    payload.update(getattr(request, "param", {}))
     payload["signature"] = sign_push(SEED_HEX, payload)
     site = tmp_path / "site"
+    site.mkdir()
+    (site / "_redirects").write_text("/latest https://download.example/older.7z 302\n")
     export_site(status_api, payload, site)
     return site
 
@@ -193,3 +196,17 @@ def test_status_script_reads_the_state_file_the_operator_names(tmp_path: Path) -
     )
 
     assert f"--state-file {state_file} " in calls.read_text()
+
+
+ARCHIVE_URL = "https://download.example/Nano_64_2026_12_02_00.7z"
+
+
+@pytest.mark.parametrize("exported", [{"download_url": ARCHIVE_URL}], indirect=True)
+def test_stable_archive_address_redirects_to_the_uploaded_archive(exported: Path) -> None:
+    assert (exported / "_redirects").read_text() == f"/latest {ARCHIVE_URL} 302\n"
+    assert 'href="/latest"' in (exported / "index.html").read_text()
+
+
+def test_no_stable_archive_address_without_an_uploaded_archive(exported: Path) -> None:
+    assert not (exported / "_redirects").exists()
+    assert 'href="/latest"' not in (exported / "index.html").read_text()

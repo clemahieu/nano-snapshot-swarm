@@ -165,7 +165,7 @@ def test_main_rejects_unverified_dht_sequence(
     assert "No verified DHT mutable-item sequence" in capsys.readouterr().err
 
 
-def test_main_pushes_ledger_measurements_from_snapshot_metadata(
+def test_main_pushes_ledger_measurements_and_https_address_from_snapshot_metadata(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     state_path = tmp_path / "publisher_state.json"
@@ -176,7 +176,9 @@ def test_main_pushes_ledger_measurements_from_snapshot_metadata(
         "size_bytes": 130354188288,
     }
     meta_path = tmp_path / "snapshot-meta.json"
-    meta_path.write_text(json.dumps({"ledger": ledger}))
+    meta_path.write_text(
+        json.dumps({"ledger": ledger, "download_url": "https://download.example/a.7z"})
+    )
     captured: dict[str, object] = {}
 
     def fake_push_status(**kwargs: object) -> dict[str, bool]:
@@ -205,3 +207,4 @@ def test_main_pushes_ledger_measurements_from_snapshot_metadata(
 
     assert push_status_module.main() == 0
     assert captured["ledger"] == ledger
+    assert captured["download_url"] == "https://download.example/a.7z"

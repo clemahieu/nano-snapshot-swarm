@@ -653,6 +653,42 @@ class TestGetEndpoints:
             main_module._current_status = None
             main_module._torrent_bytes = b""
 
+    def test_latest_archive_address_redirects_to_the_signed_https_address(
+        self, client, sample_push_payload
+    ):
+        payload, pubkey_hex = sample_push_payload
+        import app.main as main_module
+
+        from producer.push_status import sign_push
+
+        seed_hex = "e06d3183d14159228433ed599221b80bd0a5ce8352e4bdf0262f76786ef1c74d"
+        original_pubkey = main_module.PRODUCER_SIGNING_PUBKEY
+        main_module.PRODUCER_SIGNING_PUBKEY = pubkey_hex
+        try:
+            assert client.post("/api/push", json=payload).status_code == 200
+            assert client.get("/latest", follow_redirects=False).status_code == 404
+
+            payload["sequence"] += 1
+            payload["download_url"] = "https://download.example/Nano_64_2026_12_02_00.7z"
+            unsigned_for_address = dict(payload)
+            payload["signature"] = sign_push(seed_hex, payload)
+            assert client.post("/api/push", json=unsigned_for_address).status_code == 401
+            assert client.post("/api/push", json=payload).status_code == 200
+
+            redirect = client.get("/latest", follow_redirects=False)
+            assert redirect.status_code == 302
+            assert redirect.headers["location"] == payload["download_url"]
+            assert 'href="/latest"' in client.get("/api/status-fragment").text
+
+            payload["sequence"] += 1
+            payload["download_url"] = "javascript:alert(1)"
+            payload["signature"] = sign_push(seed_hex, payload)
+            assert client.post("/api/push", json=payload).status_code == 422
+        finally:
+            main_module.PRODUCER_SIGNING_PUBKEY = original_pubkey
+            main_module._current_status = None
+            main_module._torrent_bytes = b""
+
     def test_status_fragment_omits_ledger_rows_when_the_producer_sent_none(
         self, client, sample_push_payload
     ):

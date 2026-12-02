@@ -33,6 +33,8 @@ class PushRequest(BaseModel):
     signature: str = Field(pattern=r"^[0-9a-f]{128}$")  # hex Ed25519 signature
     archive_listing: str | None = None
     ledger: LedgerSummary | None = None
+    # HTTPS address of the same archive, when the producer also uploads it.
+    download_url: str | None = Field(default=None, pattern=r"^https://[^\s]+$")
 
     @field_validator("info_hash_v1")
     @classmethod

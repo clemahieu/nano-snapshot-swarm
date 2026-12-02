@@ -232,6 +232,9 @@ def _same_snapshot_identity(payload: PushRequest, torrent_bytes: bytes) -> bool:
     ) and torrent_bytes == _torrent_bytes
 
 
+LATEST_ARCHIVE_ROUTE = "/latest"
+
+
 @app.post("/api/push")
 def push(payload: PushRequest) -> JSONResponse:
     global _current_status, _torrent_bytes
@@ -282,6 +285,7 @@ def push(payload: PushRequest) -> JSONResponse:
             "timestamp": payload.timestamp,
             "archive_listing": payload.archive_listing,
             "ledger": payload.ledger.model_dump() if payload.ledger else None,
+            "download_url": payload.download_url,
             "payload_digest": payload_digest,
         }
 
@@ -328,6 +332,16 @@ def get_torrent() -> Response:
             raise HTTPException(status_code=404, detail="No torrent available yet")
         url = _current_status["named_torrent_download_url"] + f"?v={_current_status['info_hash']}"
         return RedirectResponse(url=url, status_code=307, headers={"Cache-Control": "no-store"})
+
+
+@app.get(LATEST_ARCHIVE_ROUTE)
+def get_latest_archive() -> Response:
+    """One address that always fetches the current archive over HTTPS."""
+    with _state_lock:
+        url = _current_status.get("download_url") if _current_status else None
+        if not url:
+            raise HTTPException(status_code=404, detail="No HTTPS download available")
+        return RedirectResponse(url=url, status_code=302, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/torrents/{info_hash}/{torrent_name}.torrent")

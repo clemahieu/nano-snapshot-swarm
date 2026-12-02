@@ -359,6 +359,16 @@ and recorded as `download_url` in `snapshot-meta.json`. If the upload fails the
 run fails and nothing is published: the swarm, the status page and the HTTPS
 address stay on the previous snapshot until a later run succeeds.
 
+The status page then offers one address that never changes, `/latest`,
+which redirects to the current archive:
+
+```bash
+wget -O snapshot.7z https://<your status page>/latest
+```
+
+The Status API answers it itself. The static export writes it to a
+`_redirects` file, which Cloudflare and Netlify apply.
+
 ### Operating the page under your own name
 
 The page describes the OpenRai deployment unless told otherwise. These settings

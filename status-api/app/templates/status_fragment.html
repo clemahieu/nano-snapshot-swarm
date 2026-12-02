@@ -28,5 +28,10 @@
     <a href="{{ named_torrent_download_url }}" class="download-card">
       <h3>📄 .torrent File</h3><p>Download and add to your client</p>
     </a>
+{%- if download_url %}
+    <a href="/latest" class="download-card">
+      <h3>⬇️ Direct Download</h3><p>Plain HTTPS; this address always fetches the current snapshot</p>
+    </a>
+{%- endif %}
   </div>
 </section>

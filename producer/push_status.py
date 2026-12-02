@@ -80,6 +80,7 @@ def build_push_payload(
     torrent_file: str,
     info_hash_v1: str | None = None,
     ledger: dict | None = None,
+    download_url: str | None = None,
 ) -> dict:
     """Return the signed status envelope the Status API accepts at /api/push."""
     torrent_bytes = Path(torrent_file).read_bytes()
@@ -99,6 +100,8 @@ def build_push_payload(
         payload["info_hash_v1"] = info_hash_v1
     if ledger:
         payload["ledger"] = ledger
+    if download_url:
+        payload["download_url"] = download_url
 
     listing = get_archive_listing(snapshot_file)
     if listing:
@@ -120,7 +123,7 @@ def push_status(status_api_url: str, **payload_fields) -> dict:
 
 
 def load_published_snapshot(state_file: str, meta_file: str) -> dict:
-    """Read the sequence, hashes and ledger summary of the verified publication.
+    """Read the sequence, hashes, ledger summary and HTTPS address of the verified publication.
 
     The sequence is the verified DHT mutable-item sequence. Mirrors make their
     update decisions from that exact signed value, so a separate local
@@ -146,6 +149,7 @@ def load_published_snapshot(state_file: str, meta_file: str) -> dict:
         "info_hash": info_hash,
         "info_hash_v1": metadata.get("torrent_info_hash_v1") or None,
         "ledger": metadata.get("ledger"),
+        "download_url": metadata.get("download_url"),
     }
 
 

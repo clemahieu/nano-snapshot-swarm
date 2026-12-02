@@ -27,6 +27,7 @@ from producer.push_status import (
 STATUS_API_DIR = Path(__file__).resolve().parent.parent / "status-api"
 INDEX_FILENAME = "index.html"
 HEADERS_FILENAME = "_headers"
+REDIRECTS_FILENAME = "_redirects"
 FIXED_ROUTES = (
     "/api/status",
     "/api/status-fragment",
@@ -62,6 +63,15 @@ def export_site(status_api, payload: dict, output_dir: Path) -> None:
     # A static host picks a content type from the file extension, and routes
     # such as /api/status have none. Cloudflare and Netlify read this file.
     (output_dir / HEADERS_FILENAME).write_text("".join(header_rules))
+
+    # The stable address of the current archive is a redirect, which a static
+    # host takes from this file. It is rewritten or removed on every export so
+    # it never outlives the archive it points to.
+    redirects = output_dir / REDIRECTS_FILENAME
+    if status.get("download_url"):
+        redirects.write_text(f"{status_api.LATEST_ARCHIVE_ROUTE} {status['download_url']} 302\n")
+    else:
+        redirects.unlink(missing_ok=True)
 
     shutil.copytree(
         Path(status_api.__file__).parent / "static", output_dir / "static", dirs_exist_ok=True
