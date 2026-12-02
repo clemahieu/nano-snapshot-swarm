@@ -44,7 +44,11 @@ def test_validation_publish_dry_run_creates_torrent_for_noncanonical_archive(
     monkeypatch.setattr(
         cli,
         "publish_to_dht",
-        lambda **kwargs: {"dry_run": kwargs["dry_run"], "info_hash_hex": kwargs["info_hash_hex"]},
+        lambda record, **kwargs: {
+            "dry_run": kwargs["dry_run"],
+            "info_hash_hex": record["info_hash"],
+            "salt": record["salt"],
+        },
     )
 
     cli.cmd_validation_fixture_publish(
@@ -64,6 +68,8 @@ def test_validation_publish_dry_run_creates_torrent_for_noncanonical_archive(
     assert not (tmp_path / "SHOULD_NOT_RUN").exists()
     output = capsys.readouterr().out
     assert '"dry_run": true' in output
+    assert '"salt": "validation"' in output
+    assert not list(tmp_path.glob("dht-record.*"))
     assert "info_hash_v1=" + "11" * 20 in output
     assert "info_hash=" + "22" * 32 in output
     assert "info_hash_v2=" not in output

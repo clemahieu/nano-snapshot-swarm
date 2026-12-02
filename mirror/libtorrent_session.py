@@ -549,20 +549,6 @@ class LibtorrentSession:
 
         return None
 
-    def wait_for_dht_put(
-        self,
-        timeout: float = 60.0,
-        *,
-        salt: Optional[str] = None,
-    ) -> Optional[AlertSnapshot]:
-        predicate = None
-        if salt is not None:
-            def matches_salt(snap: AlertSnapshot) -> bool:
-                return snap.extra.get("salt", "") == salt
-
-            predicate = matches_salt
-        return self.wait_for_alert("dht_put_alert", timeout=timeout, predicate=predicate)
-
     def clear_alerts(self, type_name: Optional[str] = None) -> None:
         """Discard queued alert snapshots before starting a new operation."""
         with self._alert_lock:
@@ -570,25 +556,6 @@ class LibtorrentSession:
                 self._alerts.clear()
             else:
                 self._alerts = [snap for snap in self._alerts if snap.type_name != type_name]
-
-    def publish_dht_mutable_item(
-        self,
-        private_key_64: bytes,
-        public_key: bytes,
-        value: bytes,
-        salt: str = "daily",
-    ) -> None:
-        """Start a libtorrent mutable-item put on the live session."""
-        if self._session is None:
-            raise RuntimeError("Session not started")
-        self.clear_alerts("dht_put_alert")
-        self._session.dht_put_mutable_item(
-            private_key_64,
-            public_key,
-            value,
-            salt.encode("utf-8"),
-        )
-        logger.info("DHT mutable-item publish requested: salt=%r", salt)
 
     def _alert_loop(self) -> None:
         while self._running and self._session:

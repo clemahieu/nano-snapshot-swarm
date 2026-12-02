@@ -1,23 +1,18 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
-import os
-import sys
 import time
 from pathlib import Path
 
 from mirror.libtorrent_session import AlertSnapshot, LibtorrentSession
-from shared.bep46 import build_dht_value, parse_dht_value, verify_mutable_item
-from shared.nano_identity import compute_bep46_target_id, derive_nano_address
+from producer.dht_put import announce_record
+from shared.bep46 import parse_dht_value, verify_mutable_item
+from shared.nano_identity import compute_bep46_target_id
 
 STATE_FILE = "publisher_state.json"
 DEFAULT_SALT = "daily"
-DHT_PUBLISH_TIMEOUT = 120
 DHT_BOOTSTRAP_TIMEOUT = 120
-DHT_PUBLISH_ATTEMPTS = 3
-DHT_RETRY_DELAY = 5
 DHT_VERIFY_TIMEOUT = 120
 
 logger = logging.getLogger("producer.publish")
@@ -38,21 +33,6 @@ def save_state(state: dict, state_path: str = STATE_FILE) -> None:
 
 class PublishError(Exception):
     pass
-
-
-def _expanded_libtorrent_private_key(private_key_hex: str) -> bytes:
-    """Return libtorrent's 64-byte expanded Ed25519 secret key."""
-    seed = bytes.fromhex(private_key_hex)
-    if len(seed) == 64:
-        seed = seed[:32]
-    if len(seed) != 32:
-        raise ValueError("DHT private key must be 32 or 64 bytes")
-    expanded = bytearray(hashlib.sha512(seed).digest())
-    expanded[0] &= 248
-    expanded[31] &= 63
-    expanded[31] |= 64
-    # libtorrent's secret key is the expanded 64-byte Ed25519 hash.
-    return bytes(expanded)
 
 
 def _raw_dht_value(item: object) -> bytes | None:
@@ -160,41 +140,31 @@ def _wait_for_verified_snapshot(
     return None
 
 
-def publish_to_dht(
-    private_key_hex: str,
-    info_hash_hex: str,
-    piece_size: int = 32 * 1024 * 1024,
-    state_path: str = STATE_FILE,
-    dry_run: bool = False,
-    salt: str = DEFAULT_SALT,
-) -> dict:
+def publish_to_dht(record: dict, state_path: str = STATE_FILE, dry_run: bool = False) -> dict:
+    """Announce a signed record from a short-lived session and read it back."""
     state = load_state(state_path)
     seq = state.get("last_seq", 0) + 1
+    public_key = bytes.fromhex(record["public_key"])
+    info_hash_hex = record["info_hash"]
+    target_id = compute_bep46_target_id(public_key, record["salt"])
 
-    pub_key_bytes, _ = derive_nano_address(private_key_hex)
-    target_id = compute_bep46_target_id(pub_key_bytes, salt)
-
-    print(f"Verification using PRODUCER_SIGNING_PUBKEY: {pub_key_bytes.hex()}")
+    print(f"Verification using PRODUCER_SIGNING_PUBKEY: {record['public_key']}")
     print(f"DHT mutable-item target ID (SHA-1): {target_id.hex()[:16]}...")
     print(
         "Publishing snapshot: "
-        f"publisher status sequence={seq}, info_hash={info_hash_hex[:16]}..., "
-        f"salt='{salt}'"
+        f"DHT sequence={record['sequence']}, info_hash={info_hash_hex[:16]}..., "
+        f"salt='{record['salt']}'"
     )
-
-    value_bytes = build_dht_value(info_hash_hex, piece_size)
-
-    print(f"Value size: {len(value_bytes)} bytes")
 
     if dry_run:
         print("DRY RUN — not publishing to DHT")
         return {
             "seq": seq,
+            "dht_seq": record["sequence"],
             "info_hash_hex": info_hash_hex,
             "dry_run": True,
         }
 
-    secret_key_64 = _expanded_libtorrent_private_key(private_key_hex)
     dht_session = LibtorrentSession(
         data_dir=str(Path(state_path).resolve().parent),
         listen_port=6883,
@@ -206,125 +176,42 @@ def publish_to_dht(
         if not dht_session.wait_for_dht_bootstrap(timeout=DHT_BOOTSTRAP_TIMEOUT):
             raise PublishError("DHT bootstrap did not complete")
 
-        print("Publishing and verifying DHT mutable item...")
-        dht_sequence: int | None = None
-        acknowledgements: int | None = None
-        for attempt in range(1, DHT_PUBLISH_ATTEMPTS + 1):
-            dht_session.publish_dht_mutable_item(
-                secret_key_64,
-                pub_key_bytes,
-                value_bytes,
-                salt,
-            )
-            put_alert = dht_session.wait_for_dht_put(
-                timeout=DHT_PUBLISH_TIMEOUT,
-                salt=salt,
-            )
-            if put_alert is not None:
-                dht_sequence = int(put_alert.extra.get("seq", 0))
-                acknowledgements = put_alert.extra.get("num_success")
-                print(
-                    "DHT mutable-item put completed: "
-                    f"sequence={dht_sequence}, direct acknowledgements={acknowledgements}"
-                )
-            else:
-                print(f"DHT mutable-item put produced no completion alert (attempt {attempt})")
-
-            verified = _wait_for_verified_snapshot(
-                dht_session,
-                pub_key_bytes,
-                info_hash_hex,
-                salt,
-                timeout=DHT_VERIFY_TIMEOUT,
-            )
-            if verified is not None:
-                verified_sequence, verified_hash = verified
-                put_sequence = int(put_alert.extra.get("seq", 0)) if put_alert else 0
-                if put_sequence and verified_sequence < put_sequence:
-                    print(
-                        "DHT read-back returned a stale sequence; "
-                        "not accepting publication"
-                    )
-                else:
-                    dht_sequence = verified_sequence
-                    state["last_seq"] = seq
-                    state["last_info_hash"] = info_hash_hex
-                    state["last_dht_seq"] = dht_sequence
-                    state["last_dht_info_hash"] = verified_hash
-                    save_state(state, state_path)
-                    print(
-                        "DHT mutable item verified: "
-                        f"sequence={dht_sequence}, info_hash={verified_hash[:16]}..."
-                    )
-                    return {
-                        "seq": seq,
-                        "dht_seq": dht_sequence,
-                        "info_hash_hex": info_hash_hex,
-                        "confirmed": True,
-                        "direct_acknowledgements": acknowledgements,
-                    }
-            if put_alert is not None:
-                print(
-                    "DHT put completed but read-back did not verify; "
-                    "not republishing to preserve sequence monotonicity"
-                )
-                break
-            if attempt < DHT_PUBLISH_ATTEMPTS:
-                print(f"DHT read-back did not verify; retrying in {DHT_RETRY_DELAY}s")
-                time.sleep(DHT_RETRY_DELAY)
-        raise PublishError(
-            "DHT publication was not verified by reading back the exact signed snapshot"
+        print("Announcing and verifying DHT mutable item...")
+        try:
+            announced = announce_record(record)
+        except RuntimeError as error:
+            raise PublishError(str(error)) from error
+        print(
+            "DHT mutable-item announce completed: "
+            f"sequence={announced['sequence']}, "
+            f"direct acknowledgements={announced['direct_acknowledgements']}"
         )
+        verified = _wait_for_verified_snapshot(
+            dht_session,
+            public_key,
+            info_hash_hex,
+            record["salt"],
+            timeout=DHT_VERIFY_TIMEOUT,
+        )
+        if verified is None or verified[0] != record["sequence"]:
+            raise PublishError(
+                "DHT publication was not verified by reading back the exact signed snapshot"
+            )
+        state["last_seq"] = seq
+        state["last_info_hash"] = info_hash_hex
+        state["last_dht_seq"] = record["sequence"]
+        state["last_dht_info_hash"] = info_hash_hex
+        save_state(state, state_path)
+        print(
+            "DHT mutable item verified: "
+            f"sequence={record['sequence']}, info_hash={info_hash_hex[:16]}..."
+        )
+        return {
+            "seq": seq,
+            "dht_seq": record["sequence"],
+            "info_hash_hex": info_hash_hex,
+            "confirmed": True,
+            "direct_acknowledgements": announced["direct_acknowledgements"],
+        }
     finally:
         dht_session.stop()
-
-
-def main() -> None:
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Publish snapshot info-hash to DHT via BEP 46")
-    parser.add_argument("info_hash", help="BitTorrent v2 info-hash (hex)")
-    parser.add_argument(
-        "--private-key",
-        default=None,
-        help="Ed25519 private key (hex). Defaults to DHT_PRIVATE_KEY env.",
-    )
-    parser.add_argument(
-        "--piece-size",
-        type=int,
-        default=32 * 1024 * 1024,
-        help="Piece size in bytes (default: 32 MiB)",
-    )
-    parser.add_argument("--state-file", default=STATE_FILE, help="Path to state file")
-    parser.add_argument(
-        "--dry-run", action="store_true", help="Create payload but don't publish to DHT"
-    )
-    parser.add_argument(
-        "--salt",
-        default=os.environ.get("DHT_SALT", DEFAULT_SALT),
-        help=f"DHT salt (env DHT_SALT, default: {DEFAULT_SALT})",
-    )
-    args = parser.parse_args()
-
-    private_key = args.private_key or os.environ.get("DHT_PRIVATE_KEY")
-    if not private_key:
-        print("ERROR: DHT_PRIVATE_KEY not set (env or --private-key)", file=sys.stderr)
-        sys.exit(1)
-
-    try:
-        result = publish_to_dht(
-            private_key_hex=private_key,
-            info_hash_hex=args.info_hash,
-            piece_size=args.piece_size,
-            state_path=args.state_file,
-            dry_run=args.dry_run,
-            salt=args.salt,
-        )
-        print(json.dumps(result, indent=2))
-    except PublishError as e:
-        print(f"ERROR: {e}", file=sys.stderr)
-        sys.exit(1)
-
-
-if __name__ == "__main__":
-    main()

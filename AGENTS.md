@@ -28,8 +28,8 @@ uv run ruff check shared/ producer/ mirror/ tests/ status-api/
 
 ### Key non-obvious facts
 
-- `producer/publish.py` uses raw `lt.session` directly — intentionally untouched. All other libtorrent usage goes through `mirror/libtorrent_session.py`.
-- `pop_alerts()` is removed from `LibtorrentSession` — do not add it back. Use the narrow wait APIs (`wait_for_dht_mutable_item`, `wait_for_dht_put`).
+- The DHT record is signed in `producer/dht_record.py` by the process that holds the key and announced by `bin/nano-dht-put`, which takes the finished signature. Nothing signs through libtorrent; do not give the seeder or the helper `DHT_PRIVATE_KEY`.
+- `pop_alerts()` is removed from `LibtorrentSession` — do not add it back. Use the narrow wait APIs (`wait_for_dht_mutable_item`).
 - `MirrorState.update()` preserves `current_torrent_name` when `torrent_name=None` — do not pass empty string.
 - `mirror_state.json` is saved in both swarm and `--once` (leech) mode.
 - Leech mode has no download timeout — runs until complete or user cancels. Stall warning at 300s of zero rate, but never exits. Do not add a wall-clock timeout.

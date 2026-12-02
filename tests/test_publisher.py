@@ -58,7 +58,7 @@ def test_verified_snapshot_requires_the_signed_alert_signature() -> None:
 
 class FakeDHTSession:
     def __init__(self, **_: object) -> None:
-        self.info_hash = ""
+        self.info_hash = "ab" * 32
         self.stopped = False
 
     def start(self) -> None:
@@ -70,19 +70,6 @@ class FakeDHTSession:
     def wait_for_dht_bootstrap(self, timeout: float) -> bool:
         return True
 
-    def publish_dht_mutable_item(
-        self, _private_key: bytes, _public_key: bytes, value: bytes, _salt: str
-    ) -> None:
-        self.info_hash = publish_module.parse_dht_value(value)[b"info_hash"].hex()
-
-    def wait_for_dht_put(self, timeout: float, *, salt: str) -> AlertSnapshot:
-        return AlertSnapshot(
-            type_name="dht_put_alert",
-            category=0,
-            message="put completed",
-            extra={"salt": salt, "seq": 55, "num_success": 0},
-        )
-
     def lookup_dht_mutable_item(
         self,
         _public_key: bytes,
@@ -92,19 +79,29 @@ class FakeDHTSession:
         return [_mutable_alert(self.info_hash, 55)]
 
 
+def _record(sequence: int = 55) -> dict:
+    from producer.dht_record import sign_record
+
+    return sign_record(PRIVATE_KEY, "ab" * 32, "daily", sequence)
+
+
+def _announced(sequence: int = 55) -> dict:
+    return {"sequence": sequence, "observed_sequence": sequence - 1, "direct_acknowledgements": 7}
+
+
 def test_publication_requires_verified_readback_and_persists_dht_sequence(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(publish_module, "LibtorrentSession", FakeDHTSession)
+    announced: list[dict] = []
+    monkeypatch.setattr(
+        publish_module, "announce_record", lambda record: announced.append(record) or _announced()
+    )
     state_path = tmp_path / "publisher-state.json"
 
-    result = publish_module.publish_to_dht(
-        private_key_hex=PRIVATE_KEY,
-        info_hash_hex="ab" * 32,
-        state_path=str(state_path),
-        salt="daily",
-    )
+    result = publish_module.publish_to_dht(_record(), state_path=str(state_path))
 
+    assert announced == [_record()]
     assert result["confirmed"] is True
     assert result["dht_seq"] == 55
     saved = json.loads(state_path.read_text())
@@ -122,44 +119,11 @@ class NeverVerifiesSession(FakeDHTSession):
         return [_mutable_alert("cd" * 32, 55)]
 
 
-class StaleThenAuthoritativeSession(FakeDHTSession):
-    def __init__(self, **kwargs: object) -> None:
-        super().__init__(**kwargs)
-        self.reads = 0
-
-    def lookup_dht_mutable_item(
-        self,
-        _public_key: bytes,
-        salt: str,
-        timeout: float,
-    ) -> list[AlertSnapshot]:
-        self.reads += 1
-        return [
-            _mutable_alert(self.info_hash, 1305, authoritative=False),
-            _mutable_alert(self.info_hash, 183, authoritative=True),
-        ]
-
-
-def test_publication_uses_highest_signed_readback_before_authoritative_completion(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(publish_module, "LibtorrentSession", StaleThenAuthoritativeSession)
-    state_path = tmp_path / "publisher-state.json"
-
-    result = publish_module.publish_to_dht(
-        private_key_hex=PRIVATE_KEY,
-        info_hash_hex="ab" * 32,
-        state_path=str(state_path),
-        salt="daily",
-    )
-
-    assert result["dht_seq"] == 1305
-
-
 def test_publication_does_not_persist_state_without_verified_readback(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(publish_module, "LibtorrentSession", NeverVerifiesSession)
+    monkeypatch.setattr(publish_module, "announce_record", lambda _record: _announced())
     monkeypatch.setattr(
         publish_module,
         "_wait_for_verified_snapshot",
@@ -169,12 +133,7 @@ def test_publication_does_not_persist_state_without_verified_readback(
     state_path.write_text(json.dumps({"last_seq": 7, "last_info_hash": "ef" * 32}))
 
     with pytest.raises(publish_module.PublishError):
-        publish_module.publish_to_dht(
-            private_key_hex=PRIVATE_KEY,
-            info_hash_hex="ab" * 32,
-            state_path=str(state_path),
-            salt="daily",
-        )
+        publish_module.publish_to_dht(_record(), state_path=str(state_path))
 
     assert json.loads(state_path.read_text()) == {
         "last_seq": 7,
@@ -182,14 +141,26 @@ def test_publication_does_not_persist_state_without_verified_readback(
     }
 
 
-def _record(sequence: int = 55) -> dict:
-    from producer.dht_record import sign_record
+def test_publication_reports_a_helper_refusal_as_a_publish_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(publish_module, "LibtorrentSession", FakeDHTSession)
 
-    return sign_record(PRIVATE_KEY, "ab" * 32, "daily", sequence)
+    def refuse(_record: dict) -> dict:
+        raise RuntimeError("native DHT publisher failed: DHT already holds sequence 90")
+
+    monkeypatch.setattr(publish_module, "announce_record", refuse)
+
+    with pytest.raises(publish_module.PublishError, match="already holds sequence 90"):
+        publish_module.publish_to_dht(_record(), state_path=str(tmp_path / "state.json"))
 
 
-def _announced(sequence: int = 55) -> dict:
-    return {"sequence": sequence, "observed_sequence": sequence - 1, "direct_acknowledgements": 7}
+def test_dry_run_reports_the_record_without_touching_the_dht(tmp_path: Path) -> None:
+    result = publish_module.publish_to_dht(
+        _record(), state_path=str(tmp_path / "state.json"), dry_run=True
+    )
+
+    assert result == {"seq": 1, "dht_seq": 55, "info_hash_hex": "ab" * 32, "dry_run": True}
 
 
 def test_seeder_announces_the_signed_record_and_reads_it_back(
@@ -224,10 +195,11 @@ def test_seeder_announce_is_unverified_until_the_same_sequence_reads_back(
         seeder_module._dht_publish(FakeDHTSession(), _record(56))
 
 
-def test_seeder_holds_no_signing_key() -> None:
+def test_nothing_signs_on_the_dht_session_and_the_seeder_holds_no_key() -> None:
     seeder = Path("producer/seeder.py").read_text()
     helper = Path("producer/dht_put_helper.cpp").read_text()
 
+    assert "private_key" not in Path("mirror/libtorrent_session.py").read_text()
     for source in (seeder, helper):
         assert "DHT_PRIVATE_KEY" not in source
         assert "secret_key" not in source

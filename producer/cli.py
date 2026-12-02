@@ -85,26 +85,24 @@ def cmd_publish(args: argparse.Namespace) -> None:
     print(f"info_hash_v1={hashes.v1}")
     print(f"info_hash={hashes.v2}")
 
+    # The record is signed here, where the key is. Announcing it needs no key.
+    try:
+        record_file = record_path(Path(snapshot_file).parent, args.salt)
+        sequence = args.sequence if args.sequence is not None else next_sequence(record_file)
+    except RecordError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        sys.exit(1)
+    record = sign_record(private_key, hashes.v2, args.salt, sequence)
+    print(f"dht_sequence={sequence}")
+    if not args.dry_run:
+        write_record(record_file, record)
+        print(f"Signed DHT record written: {record_file}")
+
     if args.no_announce:
-        try:
-            record_file = record_path(Path(snapshot_file).parent, args.salt)
-            sequence = args.sequence if args.sequence is not None else next_sequence(record_file)
-        except RecordError as error:
-            print(f"ERROR: {error}", file=sys.stderr)
-            sys.exit(1)
-        write_record(record_file, sign_record(private_key, hashes.v2, args.salt, sequence))
-        print(f"dht_sequence={sequence}")
-        print(f"Signed DHT record written for the seeder to announce: {record_file}")
+        print("Announcing the record is left to the long-lived producer seeder")
         return
 
-    result = publish_to_dht(
-        private_key_hex=private_key,
-        info_hash_hex=hashes.v2,
-        piece_size=args.piece_size,
-        state_path=args.state_file,
-        dry_run=args.dry_run,
-        salt=args.salt,
-    )
+    result = publish_to_dht(record, state_path=args.state_file, dry_run=args.dry_run)
     print(json.dumps(result, indent=2))
 
 
@@ -178,7 +176,9 @@ def main() -> None:
         default="publisher_state.json",
         help="Path to publisher state file",
     )
-    pub_parser.add_argument("--dry-run", action="store_true", help="Don't publish to DHT")
+    pub_parser.add_argument(
+        "--dry-run", action="store_true", help="Don't write the record or publish to DHT"
+    )
     pub_parser.add_argument(
         "--no-announce",
         action="store_true",
@@ -189,8 +189,8 @@ def main() -> None:
         "--sequence",
         type=int,
         default=None,
-        help="With --no-announce: sign this DHT sequence instead of the one after the "
-        "existing record. For recovery when the record file was lost",
+        help="Sign this DHT sequence instead of the one after the existing record. "
+        "For recovery when the record file was lost",
     )
     pub_parser.add_argument(
         "--salt",

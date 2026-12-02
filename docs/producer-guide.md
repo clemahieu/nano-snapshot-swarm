@@ -221,18 +221,19 @@ python -m producer.cli publish \
   --output-dir /opt/nano-snapshots
 ```
 
-The `.torrent` contains BitTorrent metadata. The producer publishes the signed
-raw-v2 DHT pointer separately. See [Torrent and Magnet Format](torrent-format.md)
+The `.torrent` contains BitTorrent metadata. The command also signs the raw-v2
+DHT pointer, writes it as `dht-record.<salt>.json`, and announces it through
+`DHT_PUT_HELPER`. With `--no-announce` it stops after signing and leaves the
+announce to the seeder, which is what the pipeline does. See [Torrent and Magnet Format](torrent-format.md)
 for the hybrid hashes, DHT value, and magnet contract.
 
 Expected publish output:
 ```
 Verification using PRODUCER_SIGNING_PUBKEY: <64-char hex>
 DHT mutable-item target ID (SHA-1): <short target>...
-Publishing snapshot: publisher status sequence=1, info_hash=<short hash>...
-Value size: N bytes
+Publishing snapshot: DHT sequence=N, info_hash=<short hash>..., salt='daily'
 Waiting for DHT to bootstrap...
-DHT mutable-item put completed: sequence=N, direct acknowledgements=N
+DHT mutable-item announce completed: sequence=N, direct acknowledgements=N
 DHT mutable item verified: sequence=N, info_hash=<short hash>...
 ```
 

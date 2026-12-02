@@ -107,12 +107,6 @@ compatibility stream rather than changing the existing one:
 The compatibility stream would be an additional product surface. It should not
 be introduced without a concrete consumer.
 
-One future correctness improvement is independent of interoperability:
-`producer/publish.py` reports a locally predicted sequence while libtorrent
-chooses the sequence used for the DHT put. If that short-lived publisher becomes
-the operational path, record the sequence from the put result before treating
-it as authoritative status data.
-
 ## Sources
 
 - [BEP 46: Updating Torrents Via DHT Mutable Items](https://www.bittorrent.org/beps/bep_0046.html)
