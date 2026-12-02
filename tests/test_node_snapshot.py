@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -91,12 +92,32 @@ def test_archive_holds_the_ledger_copy_under_the_node_filename(node, tmp_path) -
     assert (extracted / "data.ldb").read_bytes() == live
 
 
-def test_only_the_archive_is_left_behind(node) -> None:
+def test_only_the_archive_and_its_measurements_are_left_behind(node) -> None:
     snapshot(node)
 
-    assert [path.name for path in node["work"].iterdir()] == ["Nano_64_2026_12_02_15.7z"]
+    assert sorted(path.name for path in node["work"].iterdir()) == [
+        "Nano_64_2026_12_02_15.7z",
+        "source-meta.json",
+    ]
     assert [path.name for path in node["data"].iterdir()] == ["data.ldb"]
     assert list(node["handoff"].iterdir()) == []
+
+
+def test_ledger_measurements_are_recorded_against_the_archive_name(node) -> None:
+    archive = snapshot(node)
+
+    assert json.loads((node["work"] / "source-meta.json").read_text()) == {
+        "original_filename": archive.name,
+        "ledger": {"block_count": 1234, "cemented_block_count": 1200, "size_bytes": 4096},
+    }
+
+
+def test_pipeline_metadata_takes_ledger_measurements_only_for_the_matching_archive() -> None:
+    script = Path("scripts/daily-snapshot.sh").read_text()
+
+    assert '"${WORK_DIR}/source-meta.json" <<\'PY\'' in script
+    assert 'if source_meta.get("original_filename") == sys.argv[2]:' in script
+    assert 'metadata["ledger"] = source_meta["ledger"]' in script
 
 
 def test_live_data_directory_is_only_ever_opened_by_the_plain_snapshot_copy(node) -> None:

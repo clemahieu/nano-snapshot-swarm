@@ -4,6 +4,11 @@
     <dt>Name</dt><dd>{{ torrent_name }}</dd>
     <dt>DHT sequence</dt><dd>{{ sequence }}</dd>
     <dt>Info Hash</dt><dd>{{ info_hash }}</dd>
+    {%- if ledger %}
+    <dt>Blocks</dt><dd>{{ "{:,}".format(ledger.block_count) }}</dd>
+    <dt>Cemented blocks</dt><dd>{{ "{:,}".format(ledger.cemented_block_count) }}</dd>
+    <dt>Unpacked ledger size</dt><dd>{{ "%.1f"|format(ledger.size_bytes / 1073741824) }} GiB</dd>
+    {%- endif %}
   </dl>
   <details class="archive-listing"{% if not archive_listing %} hidden{% endif %}>
     <summary>Peek inside the archive</summary>

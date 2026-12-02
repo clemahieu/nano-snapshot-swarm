@@ -493,10 +493,15 @@ log "Symlinking ${FILENAME} → ${STABLE_NAME}"
 ln -sf "$TARGET_FILE" "$STABLE_FILE"
 
 # Write provenance metadata (written BEFORE publish; updated with torrent hash after).
-python3 - "$META_FILE" "$FILENAME" "$SHA256" "$FILE_SIZE" "$TORRENT_FORMAT_VERSION" <<'PY'
+python3 - "$META_FILE" "$FILENAME" "$SHA256" "$FILE_SIZE" "$TORRENT_FORMAT_VERSION" "${WORK_DIR}/source-meta.json" <<'PY'
 import datetime
 import json
 import sys
+
+try:
+    source_meta = json.load(open(sys.argv[6]))
+except FileNotFoundError:
+    source_meta = {}
 
 metadata = {
     "original_filename": sys.argv[2],
@@ -505,6 +510,8 @@ metadata = {
     "torrent_format_version": int(sys.argv[5]),
     "downloaded_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
 }
+if source_meta.get("original_filename") == sys.argv[2]:
+    metadata["ledger"] = source_meta["ledger"]
 with open(sys.argv[1], "w") as metadata_file:
     json.dump(metadata, metadata_file, indent=2)
 PY

@@ -624,6 +624,51 @@ class TestGetEndpoints:
             main_module._current_status = None
             main_module._torrent_bytes = b""
 
+    def test_ledger_measurements_are_signed_stored_and_shown(self, client, sample_push_payload):
+        payload, pubkey_hex = sample_push_payload
+        import app.main as main_module
+
+        from producer.push_status import sign_push
+
+        seed_hex = "e06d3183d14159228433ed599221b80bd0a5ce8352e4bdf0262f76786ef1c74d"
+        payload["ledger"] = {
+            "block_count": 220211081,
+            "cemented_block_count": 220211080,
+            "size_bytes": 130354188288,
+        }
+        unsigned_for_ledger = dict(payload)
+        payload["signature"] = sign_push(seed_hex, payload)
+        original_pubkey = main_module.PRODUCER_SIGNING_PUBKEY
+        main_module.PRODUCER_SIGNING_PUBKEY = pubkey_hex
+        try:
+            assert client.post("/api/push", json=unsigned_for_ledger).status_code == 401
+            assert client.post("/api/push", json=payload).status_code == 200
+            assert client.get("/api/status").json()["ledger"] == payload["ledger"]
+            fragment = client.get("/api/status-fragment").text
+            assert "<dt>Blocks</dt><dd>220,211,081</dd>" in fragment
+            assert "<dt>Cemented blocks</dt><dd>220,211,080</dd>" in fragment
+            assert "<dt>Unpacked ledger size</dt><dd>121.4 GiB</dd>" in fragment
+        finally:
+            main_module.PRODUCER_SIGNING_PUBKEY = original_pubkey
+            main_module._current_status = None
+            main_module._torrent_bytes = b""
+
+    def test_status_fragment_omits_ledger_rows_when_the_producer_sent_none(
+        self, client, sample_push_payload
+    ):
+        payload, pubkey_hex = sample_push_payload
+        import app.main as main_module
+
+        original_pubkey = main_module.PRODUCER_SIGNING_PUBKEY
+        main_module.PRODUCER_SIGNING_PUBKEY = pubkey_hex
+        try:
+            client.post("/api/push", json=payload)
+            assert "Cemented blocks" not in client.get("/api/status-fragment").text
+        finally:
+            main_module.PRODUCER_SIGNING_PUBKEY = original_pubkey
+            main_module._current_status = None
+            main_module._torrent_bytes = b""
+
     def test_status_fragment_escapes_archive_listing_and_attributes(
         self, client, sample_push_payload
     ):

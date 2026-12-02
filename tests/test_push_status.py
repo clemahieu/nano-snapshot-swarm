@@ -163,3 +163,45 @@ def test_main_rejects_unverified_dht_sequence(
 
     assert push_status_module.main() == 1
     assert "No verified DHT mutable-item sequence" in capsys.readouterr().err
+
+
+def test_main_pushes_ledger_measurements_from_snapshot_metadata(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    state_path = tmp_path / "publisher_state.json"
+    state_path.write_text(json.dumps({"last_dht_seq": 7, "last_info_hash": "ab" * 32}))
+    ledger = {
+        "block_count": 220211081,
+        "cemented_block_count": 220211081,
+        "size_bytes": 130354188288,
+    }
+    meta_path = tmp_path / "snapshot-meta.json"
+    meta_path.write_text(json.dumps({"ledger": ledger}))
+    captured: dict[str, object] = {}
+
+    def fake_push_status(**kwargs: object) -> dict[str, bool]:
+        captured.update(kwargs)
+        return {"ok": True}
+
+    monkeypatch.setenv("DHT_PRIVATE_KEY", "00" * 32)
+    monkeypatch.setattr(push_status_module, "push_status", fake_push_status)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "push_status.py",
+            "--status-api-url",
+            "https://status.example",
+            "--state-file",
+            str(state_path),
+            "--meta-file",
+            str(meta_path),
+            "--torrent-file",
+            str(tmp_path / "snapshot.torrent"),
+            "--snapshot-file",
+            str(tmp_path / "snapshot.7z"),
+        ],
+    )
+
+    assert push_status_module.main() == 0
+    assert captured["ledger"] == ledger

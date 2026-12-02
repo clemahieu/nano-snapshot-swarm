@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import os
 import re
 import shutil
@@ -27,6 +28,7 @@ ARCHIVE_NAME_FORMAT = "Nano_64_%Y_%m_%d_%H.7z"
 LEDGER_FILENAME = "data.ldb"
 NODE_SNAPSHOT_FILENAME = "snapshot.ldb"
 SCRATCH_DIRNAME = "ledger"
+SOURCE_META_FILENAME = "source-meta.json"
 NODE_LOCAL_TABLE_CLEAR_FLAGS = ("--unchecked_clear", "--peer_clear", "--online_weight_clear")
 
 
@@ -130,8 +132,9 @@ def create_snapshot(
             run([node_bin, "--debug_cemented_block_count", scratch_arg]),
             "Total cemented block count",
         )
+        ledger_size_bytes = ledger.stat().st_size
         log(
-            f"Compressing {ledger.stat().st_size} byte ledger of {block_count} blocks "
+            f"Compressing {ledger_size_bytes} byte ledger of {block_count} blocks "
             f"({cemented_block_count} cemented) to {archive.name}"
         )
         partial.unlink(missing_ok=True)
@@ -140,6 +143,17 @@ def create_snapshot(
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
+    # Only a producer holding the ledger can know these; the pipeline carries
+    # them into snapshot-meta.json for the archive named here.
+    source_meta = {
+        "original_filename": archive.name,
+        "ledger": {
+            "block_count": block_count,
+            "cemented_block_count": cemented_block_count,
+            "size_bytes": ledger_size_bytes,
+        },
+    }
+    (work_dir / SOURCE_META_FILENAME).write_text(json.dumps(source_meta, indent=2) + "\n")
     return archive
 
 

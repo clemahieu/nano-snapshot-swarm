@@ -194,9 +194,11 @@ def _same_snapshot_identity(payload: PushRequest, torrent_bytes: bytes) -> bool:
         "piece_size",
         "snapshot_size_bytes",
         "archive_listing",
+        "ledger",
     )
+    pushed = payload.model_dump()
     return all(
-        getattr(payload, field) == _current_status.get(field) for field in immutable_fields
+        pushed[field] == _current_status.get(field) for field in immutable_fields
     ) and torrent_bytes == _torrent_bytes
 
 
@@ -249,6 +251,7 @@ def push(payload: PushRequest) -> JSONResponse:
             "verified": True,
             "timestamp": payload.timestamp,
             "archive_listing": payload.archive_listing,
+            "ledger": payload.ledger.model_dump() if payload.ledger else None,
             "payload_digest": payload_digest,
         }
 

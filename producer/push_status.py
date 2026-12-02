@@ -76,6 +76,7 @@ def push_status(
     snapshot_file: str,
     torrent_file: str,
     info_hash_v1: str | None = None,
+    ledger: dict | None = None,
 ) -> dict:
     torrent_bytes = Path(torrent_file).read_bytes()
     torrent_b64 = base64.b64encode(torrent_bytes).decode("ascii")
@@ -92,6 +93,9 @@ def push_status(
     }
     if info_hash_v1:
         payload["info_hash_v1"] = info_hash_v1
+
+    if ledger:
+        payload["ledger"] = ledger
 
     listing = get_archive_listing(snapshot_file)
     if listing:
@@ -148,9 +152,12 @@ def main() -> int:
         return 1
 
     info_hash_v1 = None
+    ledger = None
     meta_path = Path(args.meta_file)
     if meta_path.exists():
-        info_hash_v1 = json.loads(meta_path.read_text()).get("torrent_info_hash_v1") or None
+        metadata = json.loads(meta_path.read_text())
+        info_hash_v1 = metadata.get("torrent_info_hash_v1") or None
+        ledger = metadata.get("ledger")
 
     try:
         result = push_status(
@@ -163,6 +170,7 @@ def main() -> int:
             snapshot_file=args.snapshot_file,
             torrent_file=args.torrent_file,
             info_hash_v1=info_hash_v1,
+            ledger=ledger,
         )
         print(json.dumps(result, indent=2))
         return 0

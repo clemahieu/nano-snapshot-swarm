@@ -8,6 +8,16 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 
+class LedgerSummary(BaseModel):
+    """What the producer measured on the ledger inside the archive."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    block_count: StrictInt = Field(ge=0)
+    cemented_block_count: StrictInt = Field(ge=0)
+    size_bytes: StrictInt = Field(gt=0)
+
+
 class PushRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -22,6 +32,7 @@ class PushRequest(BaseModel):
     torrent_file_b64: str  # base64-encoded .torrent
     signature: str = Field(pattern=r"^[0-9a-f]{128}$")  # hex Ed25519 signature
     archive_listing: str | None = None
+    ledger: LedgerSummary | None = None
 
     @field_validator("info_hash_v1")
     @classmethod
