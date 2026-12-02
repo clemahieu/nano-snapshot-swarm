@@ -150,6 +150,8 @@ python -m producer.cli validation-fixture publish [flags]
 | `--original-filename` | Original snapshot filename stored in torrent metadata |
 | `--state-file` | Path to publisher state file (default: `publisher_state.json`) |
 | `--dry-run` | Create torrent metadata but don't publish to DHT |
+| `--no-announce` | Create the torrent and the signed DHT record; leave announcing to the seeder |
+| `--sequence` | Sign this DHT sequence instead of the one after the existing record (recovery) |
 | `--salt` | DHT salt (overrides `DHT_SALT`) |
 
 #### `push-status`

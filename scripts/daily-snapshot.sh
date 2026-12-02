@@ -517,8 +517,8 @@ with open(sys.argv[1], "w") as metadata_file:
 PY
 log "Wrote ${META_FILE}"
 
-# --- Step 5: Create the torrent; the long-lived seeder owns DHT publication ---
-log "Creating torrent; deferring DHT publication to the long-lived seeder"
+# --- Step 5: Create the torrent and sign the DHT record the seeder announces ---
+log "Creating torrent and signing the DHT record for the long-lived seeder"
 
 cd "$REPO_DIR"
 source .venv/bin/activate
@@ -530,7 +530,7 @@ PUBLISH_OUTPUT=$(python -m producer.cli publish \
     --private-key "$DHT_PRIVATE_KEY" \
     --snapshot-file "$STABLE_FILE" \
     --original-filename "$FILENAME" \
-    --defer-dht-publish)
+    --no-announce)
 
 echo "$PUBLISH_OUTPUT"
 

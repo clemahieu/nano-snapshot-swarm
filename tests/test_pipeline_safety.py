@@ -25,7 +25,7 @@ def test_daily_pipeline_reloads_active_seeder_or_starts_an_inactive_one() -> Non
     assert "producer_systemctl restart nano-seed.service" not in script
     assert "producer_systemctl kill --signal=HUP nano-seed.service" not in script
     assert '"dht_verified"' in script
-    assert "--defer-dht-publish" in script
+    assert "--no-announce" in script
     assert "last_dht_info_hash" in script
     assert "from producer.publish import publish_to_dht" not in script
 

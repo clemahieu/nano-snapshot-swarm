@@ -13,6 +13,13 @@ sys.path.insert(0, str(PROJECT_ROOT))  # noqa: E402
 
 CANONICAL_SNAPSHOT_NAME = "nano-ledger-snapshot.7z"
 
+from producer.dht_record import (  # noqa: E402
+    RecordError,
+    next_sequence,
+    record_path,
+    sign_record,
+    write_record,
+)
 from producer.publish import DEFAULT_SALT, publish_to_dht  # noqa: E402
 from producer.torrent_create import create_torrent  # noqa: E402
 from producer.validation_fixture import (  # noqa: E402
@@ -78,8 +85,16 @@ def cmd_publish(args: argparse.Namespace) -> None:
     print(f"info_hash_v1={hashes.v1}")
     print(f"info_hash={hashes.v2}")
 
-    if getattr(args, "defer_dht_publish", False):
-        print("DHT publication deferred to the long-lived producer seeder")
+    if args.no_announce:
+        try:
+            record_file = record_path(Path(snapshot_file).parent, args.salt)
+            sequence = args.sequence if args.sequence is not None else next_sequence(record_file)
+        except RecordError as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            sys.exit(1)
+        write_record(record_file, sign_record(private_key, hashes.v2, args.salt, sequence))
+        print(f"dht_sequence={sequence}")
+        print(f"Signed DHT record written for the seeder to announce: {record_file}")
         return
 
     result = publish_to_dht(
@@ -116,6 +131,8 @@ def cmd_validation_fixture_publish(args: argparse.Namespace) -> None:
         piece_size=args.piece_size,
         state_file=args.state_file,
         dry_run=args.dry_run,
+        no_announce=False,
+        sequence=None,
         salt=args.salt,
         require_canonical_name=False,
     )
@@ -163,9 +180,17 @@ def main() -> None:
     )
     pub_parser.add_argument("--dry-run", action="store_true", help="Don't publish to DHT")
     pub_parser.add_argument(
-        "--defer-dht-publish",
+        "--no-announce",
         action="store_true",
-        help="Create the torrent but let the long-lived producer seeder publish it",
+        help="Create the torrent and the signed DHT record, and leave announcing the record "
+        "to the long-lived producer seeder",
+    )
+    pub_parser.add_argument(
+        "--sequence",
+        type=int,
+        default=None,
+        help="With --no-announce: sign this DHT sequence instead of the one after the "
+        "existing record. For recovery when the record file was lost",
     )
     pub_parser.add_argument(
         "--salt",
