@@ -142,8 +142,12 @@ class LibtorrentSession:
         data_dir: str = "/data",
         enable_dht: bool = True,
         load_dht_state: bool = True,
+        state_dir: Optional[str] = None,
     ):
         self.data_dir = data_dir
+        # DHT routing state and resume data. A seeder that may only read its
+        # data directory keeps them elsewhere.
+        self.state_dir = state_dir or data_dir
         self._listen_port = listen_port
         self._enable_dht = enable_dht
         self._load_dht_state = load_dht_state
@@ -179,7 +183,7 @@ class LibtorrentSession:
         self._session = lt.session(settings)
 
         # Load saved DHT state for faster re-bootstrap
-        self._dht_state_path = Path(self.data_dir) / ".dht_state"
+        self._dht_state_path = Path(self.state_dir) / ".dht_state"
         if self._load_dht_state and self._dht_state_path.exists():
             try:
                 state = lt.bdecode(self._dht_state_path.read_bytes())
@@ -288,13 +292,13 @@ class LibtorrentSession:
         return handle
 
     def _resume_path(self, info_hash: str) -> Path:
-        return Path(self.data_dir) / ".resume" / f"{info_hash}.fastresume"
+        return Path(self.state_dir) / ".resume" / f"{info_hash}.fastresume"
 
     def save_resume_data(self, timeout: float = 15.0) -> None:
         """Atomically persist fast-resume data for every active torrent."""
         if not self._session or not self._handles:
             return
-        resume_dir = Path(self.data_dir) / ".resume"
+        resume_dir = Path(self.state_dir) / ".resume"
         resume_dir.mkdir(parents=True, exist_ok=True)
         for info_hash, handle in list(self._handles.items()):
             self.clear_alerts("save_resume_data_alert")

@@ -26,7 +26,7 @@ state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/nano-seed-recovery-watchdog"
 unhealthy_since_file="${state_dir}/unhealthy-since"
 last_restart_file="${state_dir}/last-restart"
 status_push_pending_file="${state_dir}/status-push-pending"
-stats_file="${output_dir}/seeder-stats.json"
+stats_file="${SEEDER_STATE_DIR:-$output_dir}/seeder-stats.json"
 
 require_positive_integer PRODUCER_RECOVERY_MIN_FREE_BYTES "$min_free_bytes"
 require_positive_integer PRODUCER_RECOVERY_UNHEALTHY_SECONDS "$unhealthy_seconds"

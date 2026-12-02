@@ -149,6 +149,22 @@ def test_seeder_watchdog_does_not_restart_a_fresh_file_check(tmp_path: Path) -> 
     assert not systemctl_log.exists()
 
 
+def test_seeder_watchdog_reads_stats_from_the_seeder_state_directory(tmp_path: Path) -> None:
+    environment, _, systemctl_log = _watchdog_environment(tmp_path)
+    state_dir = tmp_path / "seeder-state"
+    state_dir.mkdir()
+    environment["SEEDER_STATE_DIR"] = str(state_dir)
+    (state_dir / "seeder-stats.json").write_text(
+        json.dumps({"state": "checking_files", "dht_verified": True, "seeder_ready": False})
+    )
+
+    result = _run_watchdog(environment)
+
+    assert result.returncode == 0, result.stderr
+    assert "checking files" in result.stdout
+    assert not systemctl_log.exists()
+
+
 def test_seeder_watchdog_blocks_recovery_until_disk_is_reclaimed(tmp_path: Path) -> None:
     environment, output_dir, systemctl_log = _watchdog_environment(tmp_path, available_kib=0)
     (output_dir / "seeder-stats.json").write_text(

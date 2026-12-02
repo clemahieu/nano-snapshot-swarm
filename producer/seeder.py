@@ -306,6 +306,9 @@ def main() -> None:
     )
 
     data_dir = os.environ.get("OUTPUT_DIR", os.path.expanduser("~/nano-snapshots"))
+    # Everything the seeder itself writes. Apart from this directory it only
+    # reads, so OUTPUT_DIR can be read-only to the user it runs as.
+    state_dir = os.environ.get("SEEDER_STATE_DIR") or data_dir
     salt = os.environ.get("DHT_SALT", "daily")
     snapshot_path = Path(data_dir) / SNAPSHOT_NAME
     torrent_path = Path(data_dir) / f"{SNAPSHOT_NAME}.torrent"
@@ -355,6 +358,7 @@ def main() -> None:
 
     session = LibtorrentSession(
         data_dir=data_dir,
+        state_dir=state_dir,
         listen_port=6881,
         load_dht_state=False,
     )
@@ -388,7 +392,7 @@ def main() -> None:
             )
 
     # Stats file path
-    stats_path = Path(data_dir) / "seeder-stats.json"
+    stats_path = Path(state_dir) / "seeder-stats.json"
     started_at = time.time()
     last_dht_publish = 0.0
     last_dht_sequence: int | None = None

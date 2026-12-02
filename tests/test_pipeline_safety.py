@@ -213,3 +213,12 @@ def test_daily_pipeline_reads_the_state_file_the_operator_names() -> None:
     script = Path("scripts/daily-snapshot.sh").read_text()
 
     assert 'state_file="${PUBLISHER_STATE_FILE:-${REPO_DIR}/publisher_state.json}"' in script
+
+
+def test_seeder_writes_only_into_its_state_directory() -> None:
+    seeder = Path("producer/seeder.py").read_text()
+    pipeline = Path("scripts/daily-snapshot.sh").read_text()
+
+    assert 'stats_path = Path(state_dir) / "seeder-stats.json"' in seeder
+    assert "state_dir=state_dir," in seeder
+    assert 'stats_file="${SEEDER_STATE_DIR:-$OUTPUT_DIR}/seeder-stats.json"' in pipeline

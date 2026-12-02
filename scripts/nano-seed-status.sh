@@ -4,7 +4,7 @@
 set -euo pipefail
 
 DATA_DIR="${OUTPUT_DIR:-$HOME/nano-snapshots}"
-STATS_FILE="$DATA_DIR/seeder-stats.json"
+STATS_FILE="${SEEDER_STATE_DIR:-$DATA_DIR}/seeder-stats.json"
 LOG_LINES="${1:-10}"
 
 echo "=== Nano Torrent Seeder ==="

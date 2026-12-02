@@ -70,7 +70,7 @@ wait_for_authoritative_seeder() {
         producer_systemctl start nano-seed.service
     fi
 
-    local stats_file="${OUTPUT_DIR}/seeder-stats.json"
+    local stats_file="${SEEDER_STATE_DIR:-$OUTPUT_DIR}/seeder-stats.json"
     local state_file="${PUBLISHER_STATE_FILE:-${REPO_DIR}/publisher_state.json}"
     # A cold seeder may use its full 120s bootstrap wait, 60s DHT put wait,
     # and 120s signed read-back wait. Leave a small margin for reload handling.

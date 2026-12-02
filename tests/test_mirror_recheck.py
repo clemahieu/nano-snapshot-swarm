@@ -358,6 +358,20 @@ def test_libtorrent_stop_saves_resume_data_before_releasing_session(tmp_path) ->
     assert session._session is None
 
 
+def test_libtorrent_session_keeps_resume_data_in_its_state_directory(tmp_path) -> None:
+    sys.modules.setdefault("libtorrent", SimpleNamespace())
+    from mirror.libtorrent_session import LibtorrentSession
+
+    data_dir = tmp_path / "data"
+    state_dir = tmp_path / "state"
+
+    separate = LibtorrentSession(data_dir=str(data_dir), state_dir=str(state_dir))
+    shared = LibtorrentSession(data_dir=str(data_dir))
+
+    assert separate._resume_path("ab").parent == state_dir / ".resume"
+    assert shared._resume_path("ab").parent == data_dir / ".resume"
+
+
 def test_peer_lifecycle_alerts_are_debug_only() -> None:
     sys.modules.setdefault("libtorrent", SimpleNamespace())
     from mirror.libtorrent_session import LibtorrentSession
