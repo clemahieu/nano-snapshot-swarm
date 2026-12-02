@@ -257,20 +257,22 @@ class MirrorWatcher:
             f"({archive_size / (1024**3):.1f} GiB)..."
         )
 
+        extracted = archive_path.parent / "data.ldb"
+        # A producer publishes either a 7z archive holding data.ldb or the
+        # ledger file itself compressed with zstd.
+        if archive_path.suffix == ".zst":
+            command = ["zstd", "-d", "-f", "-q", "-o", str(extracted), str(archive_path)]
+        else:
+            command = ["7z", "x", "-mmt=3", "-y", f"-o{archive_path.parent}", str(archive_path)]
         try:
-            subprocess.run(
-                ["7z", "x", "-mmt=3", "-y", f"-o{archive_path.parent}", str(archive_path)],
-                check=True,
-                stdout=subprocess.DEVNULL,
-            )
+            subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
         except FileNotFoundError:
-            logger.error("7z command not found — install p7zip-full to use --extract")
+            logger.error(f"{command[0]} command not found — install it to use --extract")
             sys.exit(1)
         except subprocess.CalledProcessError as e:
-            logger.error(f"7z extraction failed with exit code {e.returncode}")
+            logger.error(f"{command[0]} extraction failed with exit code {e.returncode}")
             sys.exit(1)
 
-        extracted = archive_path.parent / "data.ldb"
         if not extracted.exists():
             logger.error("Extraction produced no data.ldb — archive may be corrupt")
             sys.exit(1)
@@ -780,7 +782,7 @@ def main() -> None:
     parser.add_argument(
         "--extract",
         action="store_true",
-        help="Extract .7z after download and delete archive (only in --once mode)",
+        help="Extract data.ldb after download and delete the archive (only in --once mode)",
     )
     parser.add_argument(
         "--seed-peer",

@@ -82,10 +82,12 @@ mdb_copy /tmp/data.ldb /tmp/data_copy
 
 For the official Nano node Docker image, place the resulting `data.ldb` into the host directory you mount at `/root` inside the node container. Nano's Docker docs describe the node data directory as the path bound with `-v`/`--volume`, and they recommend keeping that directory persistent instead of treating the ledger as disposable.
 
-The archive contains `data.ldb`. The Docker image's `--extract` option runs
-`7z x -mmt=3 -y`, writes `data.ldb` beside the archive, and deletes the archive
-after a successful extraction. It is supported only with `--once`; in swarm mode
-the option is ignored. Without `--extract`, the `.7z` archive remains in `/data`.
+The archive holds `data.ldb`: packed in a `.7z` archive, or as the file itself
+compressed with zstd (`.ldb.zst`), depending on the producer. The Docker
+image's `--extract` option unpacks either, writes `data.ldb` beside the
+archive, and deletes the archive after a successful extraction. It is supported
+only with `--once`; in swarm mode the option is ignored. Without `--extract`,
+the archive remains in `/data`.
 
 ---
 
