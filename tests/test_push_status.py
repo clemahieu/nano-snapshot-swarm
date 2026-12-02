@@ -98,6 +98,15 @@ class TestSignPush:
         assert sig1 != sig2
 
 
+def seeder_stats(tmp_path: Path, info_hash: str = "ab" * 32) -> str:
+    """Statistics of a seeder that last verified ``info_hash`` at a known time."""
+    path = tmp_path / "seeder-stats.json"
+    path.write_text(
+        json.dumps({"torrent_info_hash": info_hash, "last_dht_publish": "2026-12-02T15:27:26+0100"})
+    )
+    return str(path)
+
+
 def test_main_uses_verified_dht_sequence(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -128,6 +137,8 @@ def test_main_uses_verified_dht_sequence(
             "https://status.example",
             "--state-file",
             str(state_path),
+            "--seeder-stats-file",
+            seeder_stats(tmp_path),
             "--torrent-file",
             str(tmp_path / "snapshot.torrent"),
             "--snapshot-file",
@@ -170,17 +181,41 @@ def test_status_is_not_built_while_the_snapshot_on_disk_is_unverified(tmp_path: 
     state_path.write_text(json.dumps({"last_dht_seq": 7, "last_info_hash": "ab" * 32}))
     meta_path = tmp_path / "snapshot-meta.json"
 
+    stats = seeder_stats(tmp_path)
+
     # A new torrent the seeder has not verified, then a new archive whose
     # torrent has not been created yet.
     for metadata in ({"torrent_info_hash": "cd" * 32}, {"original_filename": "new.ldb.zst"}):
         meta_path.write_text(json.dumps(metadata))
         with pytest.raises(push_status_module.PublicationStateError, match="has not verified"):
-            push_status_module.load_published_snapshot(str(state_path), str(meta_path))
+            push_status_module.load_published_snapshot(str(state_path), str(meta_path), stats)
 
     meta_path.write_text(json.dumps({"torrent_info_hash": "ab" * 32}))
-    assert push_status_module.load_published_snapshot(str(state_path), str(meta_path))[
-        "sequence"
-    ] == 7
+    published = push_status_module.load_published_snapshot(str(state_path), str(meta_path), stats)
+    assert published["sequence"] == 7
+
+
+def test_status_time_is_when_the_seeder_last_verified_its_announce(tmp_path: Path) -> None:
+    state_path = tmp_path / "publisher_state.json"
+    state_path.write_text(json.dumps({"last_dht_seq": 7, "last_info_hash": "ab" * 32}))
+    absent_meta = str(tmp_path / "absent.json")
+
+    published = push_status_module.load_published_snapshot(
+        str(state_path), absent_meta, seeder_stats(tmp_path)
+    )
+    assert published["timestamp"] == "2026-12-02T14:27:26+00:00"
+
+    # A seeder that is serving another torrent, or has not verified since it
+    # started, has nothing to report for this snapshot.
+    for stats in (
+        {"torrent_info_hash": "cd" * 32, "last_dht_publish": "2026-12-02T15:27:26+0100"},
+        {"torrent_info_hash": "ab" * 32, "last_dht_publish": None},
+    ):
+        (tmp_path / "seeder-stats.json").write_text(json.dumps(stats))
+        with pytest.raises(push_status_module.PublicationStateError, match="not yet verified"):
+            push_status_module.load_published_snapshot(
+                str(state_path), absent_meta, str(tmp_path / "seeder-stats.json")
+            )
 
 
 def test_main_pushes_ledger_measurements_and_https_address_from_snapshot_metadata(
@@ -220,6 +255,8 @@ def test_main_pushes_ledger_measurements_and_https_address_from_snapshot_metadat
             "https://status.example",
             "--state-file",
             str(state_path),
+            "--seeder-stats-file",
+            seeder_stats(tmp_path),
             "--meta-file",
             str(meta_path),
             "--torrent-file",

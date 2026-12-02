@@ -85,6 +85,7 @@ def main() -> int:
     parser.add_argument("--private-key", default=None)
     parser.add_argument("--state-file", default="publisher_state.json")
     parser.add_argument("--meta-file", default="snapshot-meta.json")
+    parser.add_argument("--seeder-stats-file", default="seeder-stats.json")
     parser.add_argument("--torrent-file", required=True)
     parser.add_argument("--snapshot-file", required=True)
     parser.add_argument("--torrent-name", default=SNAPSHOT_NAME)
@@ -96,7 +97,9 @@ def main() -> int:
         print("ERROR: DHT_PRIVATE_KEY not set (env or --private-key)", file=sys.stderr)
         return 1
     try:
-        published = load_published_snapshot(args.state_file, args.meta_file)
+        published = load_published_snapshot(
+            args.state_file, args.meta_file, args.seeder_stats_file
+        )
     except PublicationStateError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

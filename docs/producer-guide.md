@@ -346,6 +346,12 @@ routes such as `/api/status`. The export needs the `dev` dependency extra
 
 `STATUS_API_URL` and `STATIC_SITE_DIR` are independent; set either or both.
 
+The time the page shows is when the seeder last verified its announce in the
+DHT, read from `seeder-stats.json`, not when the status was published. The
+hourly job therefore moves it forward only while the seeder keeps announcing,
+and it publishes nothing while the files on disk belong to a snapshot the
+seeder has not verified yet.
+
 ### HTTPS copy of the archive
 
 A torrent client is the wrong tool for someone who wants one command in a

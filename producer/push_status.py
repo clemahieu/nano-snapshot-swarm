@@ -15,6 +15,9 @@ from nacl.signing import SigningKey
 
 from shared.snapshot_name import SNAPSHOT_NAME
 
+# How producer/seeder.py writes times in seeder-stats.json.
+SEEDER_TIME_FORMAT = "%Y-%m-%dT%H:%M:%S%z"
+
 
 class PublicationStateError(Exception):
     pass
@@ -82,6 +85,7 @@ def build_push_payload(
     piece_size: int,
     snapshot_file: str,
     torrent_file: str,
+    timestamp: str,
     info_hash_v1: str | None = None,
     ledger: dict | None = None,
     download_url: str | None = None,
@@ -90,7 +94,6 @@ def build_push_payload(
     torrent_bytes = Path(torrent_file).read_bytes()
     torrent_b64 = base64.b64encode(torrent_bytes).decode("ascii")
 
-    timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
     payload = {
         "sequence": sequence,
         "info_hash": info_hash,
@@ -126,8 +129,12 @@ def push_status(status_api_url: str, **payload_fields) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def load_published_snapshot(state_file: str, meta_file: str) -> dict:
+def load_published_snapshot(state_file: str, meta_file: str, seeder_stats_file: str) -> dict:
     """Read the sequence, hashes, ledger summary and HTTPS address of the verified publication.
+
+    The timestamp is when the seeder last verified its announce in the DHT, so
+    a status republished on a timer shows a newer time only if the seeder has
+    actually announced again.
 
     The sequence is the verified DHT mutable-item sequence. Mirrors make their
     update decisions from that exact signed value, so a separate local
@@ -160,7 +167,22 @@ def load_published_snapshot(state_file: str, meta_file: str) -> dict:
                 f"({on_disk[:16] if on_disk else 'no torrent yet'}); "
                 f"the published status stays on {info_hash[:16]}..."
             )
+    stats_path = Path(seeder_stats_file)
+    if not stats_path.exists():
+        raise PublicationStateError(f"Seeder statistics not found: {seeder_stats_file}")
+    stats = json.loads(stats_path.read_text())
+    verified_at = stats.get("last_dht_publish")
+    if stats.get("torrent_info_hash") != info_hash or not verified_at:
+        raise PublicationStateError(
+            f"The running seeder has not yet verified {info_hash[:16]}... in the DHT"
+        )
+    timestamp = (
+        datetime.datetime.strptime(verified_at, SEEDER_TIME_FORMAT)
+        .astimezone(datetime.timezone.utc)
+        .isoformat()
+    )
     return {
+        "timestamp": timestamp,
         "sequence": sequence,
         "info_hash": info_hash,
         "info_hash_v1": metadata.get("torrent_info_hash_v1") or None,
@@ -175,6 +197,7 @@ def main() -> int:
     parser.add_argument("--private-key", default=None)
     parser.add_argument("--state-file", default="publisher_state.json")
     parser.add_argument("--meta-file", default="snapshot-meta.json")
+    parser.add_argument("--seeder-stats-file", default="seeder-stats.json")
     parser.add_argument("--torrent-file", required=True)
     parser.add_argument("--snapshot-file", required=True)
     parser.add_argument("--torrent-name", default=SNAPSHOT_NAME)
@@ -187,7 +210,9 @@ def main() -> int:
         return 1
 
     try:
-        published = load_published_snapshot(args.state_file, args.meta_file)
+        published = load_published_snapshot(
+            args.state_file, args.meta_file, args.seeder_stats_file
+        )
     except PublicationStateError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

@@ -109,6 +109,10 @@ def test_command_exports_from_producer_state_files(tmp_path: Path) -> None:
     snapshot.write_bytes(b"not an archive")
     torrent = tmp_path / "nano-ledger-snapshot.7z.torrent"
     torrent.write_bytes(TORRENT_BYTES)
+    stats = tmp_path / "seeder-stats.json"
+    stats.write_text(
+        json.dumps({"torrent_info_hash": INFO_HASH, "last_dht_publish": "2026-12-02T15:27:26+0000"})
+    )
     site = tmp_path / "site"
 
     subprocess.run(
@@ -120,6 +124,8 @@ def test_command_exports_from_producer_state_files(tmp_path: Path) -> None:
             str(site),
             "--state-file",
             str(state),
+            "--seeder-stats-file",
+            str(stats),
             "--meta-file",
             str(tmp_path / "absent.json"),
             "--torrent-file",
@@ -133,6 +139,7 @@ def test_command_exports_from_producer_state_files(tmp_path: Path) -> None:
 
     status = json.loads((site / "api/status").read_text())
     assert status["sequence"] == 9
+    assert status["timestamp"] == "2026-12-02T15:27:26+00:00"
     assert status["producer_signing_pubkey"] == PUBLIC_KEY_HEX
 
 

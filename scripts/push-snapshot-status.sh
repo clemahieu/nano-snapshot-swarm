@@ -29,6 +29,7 @@ SNAPSHOT_ARGS=(
     --private-key "$DHT_PRIVATE_KEY"
     --state-file "$STATE_FILE"
     --meta-file "$META_FILE"
+    --seeder-stats-file "${SEEDER_STATE_DIR:-$OUTPUT_DIR}/seeder-stats.json"
     --torrent-file "$TORRENT_FILE"
     --snapshot-file "$SNAPSHOT_FILE"
 )

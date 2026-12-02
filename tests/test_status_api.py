@@ -633,7 +633,7 @@ class TestGetEndpoints:
             client.post("/api/push", json=payload)
             resp = client.get("/api/status-fragment")
             assert resp.status_code == 200
-            assert "Seeder last checked in" in resp.text
+            assert "Seeder last verified this snapshot in the DHT" in resp.text
             assert 'id="heartbeat-age"' in resp.text
             assert 'id="heartbeat-time"' in resp.text
             assert '<section id="seeder-heartbeat"' not in resp.text
